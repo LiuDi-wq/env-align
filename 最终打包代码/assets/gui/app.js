@@ -1082,7 +1082,7 @@ const GUIDE = [
 ];
 // 旧启动器不支持留在后台，就不讲这一块
 if (window.envalignShell) GUIDE.splice(-1, 0, { target: "#backgroundRow", title: "设置关窗口时怎么办", text: [
-  "点这个开关来设点 × 的行为：绿色是“留在后台”，灰色是“直接关闭”。设一次一直有效。点窗口的最小化按钮时，不管这个开关都会缩到右下角托盘。",
+  "点这个开关来设点 × 的行为：绿色是“留在后台”，灰色是“直接关闭”。设一次一直有效。点窗口的最小化按钮，或双击底部任务栏图标，不管这个开关都会缩到右下角托盘。",
   "留在后台时，软件缩到屏幕右下角的图标里。没看到图标，就点那里的小箭头 ^ 找。",
   "左键点图标，打开窗口。右键点图标，可以直接启动、还原，或者完全关闭。",
 ] });
@@ -1221,6 +1221,8 @@ function showBackgroundSwitch() {
   document.getElementById("backgroundRow").hidden = false;
   backgroundSwitch().checked = book.background === true;
   document.getElementById("backgroundText").textContent = book.background ? "点 × 留在后台" : "点 × 直接关闭";
+  showTrayHint();
+  showTrayTipOnce();
 }
 async function changeBackground() {
   const on = backgroundSwitch().checked;
@@ -1231,6 +1233,24 @@ async function changeBackground() {
 }
 backgroundSwitch()?.addEventListener("change", changeBackground);
 
+function showTrayHint() {
+  if (document.getElementById("trayHint")) return;
+  const row = document.getElementById("backgroundRow");
+  if (!row) return;
+  const hint = document.createElement("span");
+  hint.id = "trayHint";
+  hint.className = "tray-hint";
+  hint.textContent = "最小化 → 右下角托盘 · 左键图标恢复";
+  hint.title = "点窗口的最小化按钮，或双击底部任务栏图标，都会缩到右下角托盘；左键点托盘里的蓝盾图标即可恢复窗口。";
+  row.insertAdjacentElement("afterend", hint);
+}
+function showTrayTipOnce() {
+  try {
+    if (localStorage.getItem("envalign-tray-tip-seen") === "1") return;
+    localStorage.setItem("envalign-tray-tip-seen", "1");
+    setTimeout(() => showToast("小提示：点最小化或双击底部任务栏图标，会缩到右下角托盘；左键点蓝盾图标恢复窗口。", true), 1200);
+  } catch {}
+}
 let replies = 0;
 /** 回启动器的话：received 收到了，stay 不关，hide 留在后台，quit 退出。 */
 const tellShell = (reply) => { document.title = `EnvAlign:${reply}:${++replies}`; };
@@ -1407,9 +1427,15 @@ async function decideClose(quit) {
   }
   if (typeof status?.mode !== "string" || status.mode === "daily" || book.remindOff) return "quit";
   const check = makeRemindCheck();
-  const answer = await askChoice({ title: "还没有还原", lines: ["关掉以后，改过的设置还在，会一直有效，重启电脑也一样。", "还要用就直接退出；不用了就先还原。"], content: check.label, choices: [{ label: "先不关", value: "stay" }, { label: "直接退出", value: "quit" }, { label: "现在还原", value: "restore", primary: true }] });
+  const answer = await askChoice({
+    title: "还没有还原",
+    lines: ["关掉以后，改过的设置还在，会一直有效，重启电脑也一样。", "还要用就直接退出；不用了就先还原。", "想暂时收起来，就选“留在后台（缩到托盘）”，设置照常有效。"],
+    content: check.label,
+    choices: [{ label: "先不关", value: "stay" }, { label: "留在后台（缩到托盘）", value: "hide" }, { label: "直接退出", value: "quit" }, { label: "现在还原", value: "restore", primary: true }]
+  });
   await check.done();
   if (answer === "restore") document.getElementById("btnOff").click();
+  if (answer === "hide") return "hide";
   return answer === "quit" ? "quit" : "stay";
 }
 
@@ -1826,7 +1852,7 @@ const HELP = {
   ],
   switches: [
     ["remindRow", "提醒还原", "没还原就退出、开满 3 天没还原、还原后还有没还原好的，要不要弹窗提醒你。"],
-    ["backgroundRow", "后台运行", "绿色：点 × 后留在右下角托盘。灰色：点 × 就关掉软件。最小化窗口也留在托盘；左键点图标恢复窗口，右键有启动、还原、重新检测等菜单。"],
+    ["backgroundRow", "后台运行", "绿色：点 × 后留在右下角托盘。灰色：点 × 就关掉软件。最小化窗口（或双击底部任务栏图标）也留在托盘；若未还原时点 × 弹出提醒，也可以选“留在后台（缩到托盘）”。左键点图标恢复窗口，右键有启动、还原、重新检测等菜单。"],
   ],
   region: [["regionSelect", "目标地区", "想让电脑看起来在哪个地区。选“自动”会联网查你的出口 IP。"]],
   templates: [
