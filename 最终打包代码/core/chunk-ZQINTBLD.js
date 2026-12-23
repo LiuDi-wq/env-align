@@ -416,119 +416,45 @@ function isSuspiciousPrivateIp(ip) {
   return false;
 }
 function createDnsPlugin(lookup = defaultLookup, timeoutMs = DNS_LOOKUP_TIMEOUT_MS) {
+  const result = (value, extra = {}) => ({ id: "dns", label: "DNS 配置", value, score: 0, weight: 4, contribution: 0, source: "network", risk: "low", ...extra });
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   return {
     id: "dns",
     label: "DNS 配置",
     weight: 4,
     run: async (_context) => {
+      let ip;
       try {
-        const ip = await lookupWithTimeout("api.anthropic.com", lookup, timeoutMs);
-        if (isClashFakeIp(ip)) {
-          return {
-            id: "dns",
-            label: "DNS 配置",
-            value: `api.anthropic.com → ${ip}（Clash fake-ip，代理已接管）`,
-            score: 0,
-            weight: 4,
-            contribution: 0,
-            source: "network",
-            risk: "low"
-          };
+        ip = await lookupWithTimeout("api.anthropic.com", lookup, timeoutMs);
+      } catch (firstError) {
+        await pause(400);
+        try { ip = await lookupWithTimeout("api.anthropic.com", lookup, timeoutMs); }
+        catch (error) { return result("api.anthropic.com 查不到 IP：DNS 解析失败或超时，已重试；可能网络暂时不稳定", { unread: true }); }
+      }
+      try {
+        if (isClashFakeIp(ip)) return result(`api.anthropic.com → ${ip}（Clash fake-ip，代理已接管）`);
+        if (isSuspiciousPrivateIp(ip)) return result(`api.anthropic.com → ${ip}（疑似污染/假地址）`, { score: 0.75, contribution: 3, risk: "medium" });
+        if (isCloudflareIp(ip)) return result(`api.anthropic.com → ${ip}（Cloudflare CDN）`);
+        let geoResponse;
+        try {
+          geoResponse = await fetch(`https://ipwho.is/${ip}`, { signal: AbortSignal.timeout(3e3) });
+        } catch (firstError) {
+          await pause(400);
+          try { geoResponse = await fetch(`https://ipwho.is/${ip}`, { signal: AbortSignal.timeout(3e3) }); }
+          catch (error) { return result(`api.anthropic.com → ${ip}（已解析到 IP，但归属地服务 ipwho.is 暂时不可达，无法核对国家）`, { unread: true }); }
         }
-        if (isSuspiciousPrivateIp(ip)) {
-          return {
-            id: "dns",
-            label: "DNS 配置",
-            value: `api.anthropic.com → ${ip}（疑似污染/假地址）`,
-            score: 0.75,
-            weight: 4,
-            contribution: 3,
-            source: "network",
-            risk: "medium"
-          };
-        }
-        if (isCloudflareIp(ip)) {
-          return {
-            id: "dns",
-            label: "DNS 配置",
-            value: `api.anthropic.com → ${ip}（Cloudflare CDN）`,
-            score: 0,
-            weight: 4,
-            contribution: 0,
-            source: "network",
-            risk: "low"
-          };
-        }
-        const geoResponse = await fetch(`https://ipwho.is/${ip}`, {
-          signal: AbortSignal.timeout(3e3)
-        });
-        if (!geoResponse.ok) {
-          return {
-            id: "dns",
-            label: "DNS 配置",
-            value: `api.anthropic.com → ${ip} (无法查询地理位置)`,
-            score: 0,
-            weight: 4,
-            contribution: 0,
-            source: "network",
-            risk: "low",
-            unread: true
-          };
-        }
+        if (!geoResponse.ok) return result(`api.anthropic.com → ${ip}（已解析到 IP；归属地查询失败：HTTP ${geoResponse.status}）`, { unread: true });
         const geoData = await geoResponse.json();
-        if (geoData.success === false) {
-          return {
-            id: "dns",
-            label: "DNS 配置",
-            value: `api.anthropic.com → ${ip} (无法查询地理位置)`,
-            score: 0,
-            weight: 4,
-            contribution: 0,
-            source: "network",
-            risk: "low",
-            unread: true
-          };
-        }
+        if (geoData.success === false) return result(`api.anthropic.com → ${ip}（已解析到 IP；归属地查询没有结果）`, { unread: true });
         const asStr = `${geoData.connection?.asn !== void 0 ? `AS${geoData.connection.asn}` : ""} ${geoData.connection?.org ?? ""}`.toUpperCase();
-        if (asStr.includes("AS13335") || asStr.includes("CLOUDFLARE")) {
-          return {
-            id: "dns",
-            label: "DNS 配置",
-            value: `api.anthropic.com → ${ip}（Cloudflare CDN）`,
-            score: 0,
-            weight: 4,
-            contribution: 0,
-            source: "network",
-            risk: "low"
-          };
-        }
-        return {
-          id: "dns",
-          label: "DNS 配置",
-          value: `api.anthropic.com → ${ip} (${geoData.country ?? geoData.country_code ?? "未知"})`,
-          score: 0,
-          weight: 4,
-          contribution: 0,
-          source: "network",
-          risk: "low"
-        };
-      } catch {
-        return {
-          id: "dns",
-          label: "DNS 配置",
-          value: "DNS 解析失败（可能网络不可达）",
-          score: 0,
-          weight: 4,
-          contribution: 0,
-          source: "network",
-          risk: "low",
-            unread: true
-        };
+        if (asStr.includes("AS13335") || asStr.includes("CLOUDFLARE")) return result(`api.anthropic.com → ${ip}（Cloudflare CDN）`);
+        return result(`api.anthropic.com → ${ip} (${geoData.country ?? geoData.country_code ?? "未知"})`);
+      } catch (error) {
+        return result(`api.anthropic.com → ${ip}（已解析到 IP，但归属地查询失败；可能网络暂时不稳定）`, { unread: true });
       }
     }
   };
-}
-var dnsPlugin = createDnsPlugin();
+}var dnsPlugin = createDnsPlugin();
 
 // src/detection/plugins/fonts.ts
 import { readdir } from "fs/promises";
