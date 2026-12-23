@@ -1082,7 +1082,7 @@ const GUIDE = [
 ];
 // 旧启动器不支持留在后台，就不讲这一块
 if (window.envalignShell) GUIDE.splice(-1, 0, { target: "#backgroundRow", title: "设置关窗口时怎么办", text: [
-  "点这个开关来设。绿色是“点 × 留在后台”，灰色是“点 × 直接关闭”。设一次就一直有效，想改再点一下。",
+  "点这个开关来设点 × 的行为：绿色是“留在后台”，灰色是“直接关闭”。设一次一直有效。点窗口的最小化按钮时，不管这个开关都会缩到右下角托盘。",
   "留在后台时，软件缩到屏幕右下角的图标里。没看到图标，就点那里的小箭头 ^ 找。",
   "左键点图标，打开窗口。右键点图标，可以直接启动、还原，或者完全关闭。",
 ] });
@@ -1377,6 +1377,7 @@ window.envalignTray = async (action) => {
   if (document.querySelector("dialog")) return callWindow();
   if (document.getElementById("btnOn")?.disabled !== false) return showToast(BUSY_MESSAGE);
   if (document.getElementById("btnRecover").classList.contains("is-visible")) return showToast("上次的操作没有做完，请先点“继续恢复”");
+  if (action === "check") return refresh();
   if (action === "restore") {
     if (lastState === "off") return showToast("现在没有开启，不用还原");
     return persistOff();
@@ -1825,7 +1826,7 @@ const HELP = {
   ],
   switches: [
     ["remindRow", "提醒还原", "没还原就退出、开满 3 天没还原、还原后还有没还原好的，要不要弹窗提醒你。"],
-    ["backgroundRow", "后台运行", "绿色：点 × 后留在右下角图标里。灰色：点 × 就关掉软件。"],
+    ["backgroundRow", "后台运行", "绿色：点 × 后留在右下角托盘。灰色：点 × 就关掉软件。最小化窗口也留在托盘；左键点图标恢复窗口，右键有启动、还原、重新检测等菜单。"],
   ],
   region: [["regionSelect", "目标地区", "想让电脑看起来在哪个地区。选“自动”会联网查你的出口 IP。"]],
   templates: [

@@ -13,6 +13,7 @@ A Windows desktop utility that checks whether the current time zone, regional fo
 - Standard, deep, and custom templates: time zone, environment variables, browser policies, language list, and regional format.
 - Automatic backup before changes, “continue recovery,” and verification after restoring.
 - A difference score, per-item detection results, and an exportable readable alignment report.
+- Minimize to tray: left-click the tray icon to restore the window; right-click for Start, Restore, Check again, Open window or Quit.
 - After every successful start or restore, EnvAlign runs detection again automatically (failed or rolled-back operations are skipped). The deviation score is a weighted hint, not a website pass rate; see [SCORING.md](SCORING.md) (Chinese) for the weights and sources.
 - **External node check**: links to ipinfo.io, Scamalytics, and BrowserLeaks, with copyable AI prompts. The app does not scrape these sites or upload reports.
 - The node check first reminds you that IP ownership, network type and reputation usually matter more than time zone/language alignment; all four prompts ask the AI to explain what a “good IP” means for your purpose and what data is missing, without relying on a single score.
@@ -26,7 +27,7 @@ A Windows desktop utility that checks whether the current time zone, regional fo
 
 Download the versioned installer from GitHub Releases and compare its SHA-256 with the checksum in the release notes.
 
-This source snapshot corresponds to a modified 0.2.0-rc.2 (Security Revision 9 supplementary update): the installer SHA-256 is `914F2DFD37370146A78641AB86FAA0A6122FC51E065FB366CDCD70D826C2194E`. That build is signed with a **local self-signed certificate**. It is not publicly trusted; use the official SignPath-signed release when available.
+This source snapshot corresponds to a modified 0.2.0-rc.2 (Security Revision 9 supplementary update): the installer SHA-256 is `50B69A61F8B219328A3EF8EDE894A0136FBF4654C6C9C0764B943E6B96726020`. That build is signed with a **local self-signed certificate**. It is not publicly trusted; use the official SignPath-signed release when available.
 
 ## Repository layout
 

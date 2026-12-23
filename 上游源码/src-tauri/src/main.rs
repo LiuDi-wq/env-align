@@ -43,7 +43,7 @@ struct ReadyMessage {
 }
 
 const TRAY_ID: &str = "envalign";
-const BUILD: &str = "安全修正7";
+const BUILD: &str = "安全修正9";
 
 /// 点 × 或“完全关闭”时先问网页：网页知道有没有还原、要不要留在后台。
 /// 网页 5 秒没有回应就直接关，免得卡死了关不掉。
@@ -546,12 +546,13 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     let state_line = MenuItem::with_id(app, "state", format!("现在：{state}"), false, None::<&str>)?;
     let start = MenuItem::with_id(app, "start", "启动（用默认模板）", true, None::<&str>)?;
     let restore = MenuItem::with_id(app, "restore", "还原日常配置", true, None::<&str>)?;
+    let check = MenuItem::with_id(app, "check", "重新检测", true, None::<&str>)?;
     let open = MenuItem::with_id(app, "open", "打开窗口", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "完全关闭", true, None::<&str>)?;
     let line = || PredefinedMenuItem::separator(app);
     let menu = Menu::with_items(
         app,
-        &[&state_line, &line()?, &start, &restore, &line()?, &open, &quit],
+        &[&state_line, &line()?, &start, &restore, &check, &line()?, &open, &quit],
     )?;
     let mut tray = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip(format!("环境特征对齐器：{state}"))
@@ -559,7 +560,7 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => show_window(app),
-            "start" | "restore" => ask_page_to_run(app, event.id().as_ref()),
+            "start" | "restore" | "check" => ask_page_to_run(app, event.id().as_ref()),
             "quit" => {
                 show_window(app);
                 ask_page_to_close(app, true);
@@ -614,7 +615,11 @@ fn hide_window_now(app: &AppHandle) {
     };
     done.store(true, Ordering::SeqCst);
     if let Some(window) = app.get_webview_window("main") {
-        let _ = if shown.is_ok() { window.hide() } else { window.minimize() };
+        if shown.is_ok() {
+            let _ = window.hide();
+        } else if !window.is_minimized().unwrap_or(false) {
+            let _ = window.minimize();
+        }
     }
     match shown {
         Ok(()) => log(app, "INFO", "window hidden; tray icon shown"),
@@ -1278,6 +1283,22 @@ fn main() {
         }
     };
     application.run(|app, event| {
+        // 最小化也留在托盘。左边点图标会调用 show_window：显示、取消最小化并聚焦。
+        if let tauri::RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::Resized(_),
+            ..
+        } = &event
+            && label == "main"
+        {
+            if let Some(window) = app.get_webview_window("main")
+                && window.is_visible().unwrap_or(false)
+                && window.is_minimized().unwrap_or(false)
+            {
+                hide_window(app);
+            }
+            return;
+        }
         // 只管主窗口；反馈小窗口点 × 就是关掉它自己
         if let tauri::RunEvent::WindowEvent {
             label,
