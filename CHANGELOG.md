@@ -1,0 +1,27 @@
+# 更新记录 / Changelog
+
+## 0.2.0-rc.2-env9 — 2026-12-24 补充更新
+
+版本号仍是「安全修正9」。核心对齐、检测、备份/还原逻辑没有改。
+
+### 中文
+
+- **节点体检新增 IP 质量提醒**：面板顶部明确说明，网站一般先看 IP 的区域、网络类型和信誉，再看时区、语言等环境特征；IP 不行，环境特征对得再齐也不保证有用；“好 IP”没有统一标准，要看用途，不能只凭一家分数下“干净/安全”的结论。
+- **四份提示词统一增加前提**：复制 ipinfo.io、Scamalytics、BrowserLeaks 或合并提示词时，开头都会要求 AI 按用途分析：是否匹配地区、是否普通宽带或移动网络、有没有机房/代理 VPN/Tor/黑名单标记、风险分与共享和历史记录、IPv4/IPv6/DNS 是否一致、稳不稳定；缺数据就写“没查到”，分清报告事实和推断。
+- **反馈弹窗增加 GitHub Issues 引导**：说明本页表单不会自动上传；给出 `github.com/LiuDi-wq/env-align/issues` → New issue 的步骤；写明 GitHub 是公开的、先搜重、附 Windows 和软件版本、隐私与未检查诊断包的提醒。可展开看 5 条步骤，并新增「复制问 AI 的话」「复制 Issues 地址」按钮。
+- **「复制问 AI 的话」**：会把已填写的反馈字段一起带上，并要求 AI 给出简短中文标题和正文、缺信息先问、不要编造、公开前提醒打码隐私。
+- **仓库新增 Issue 模板**：`.github/ISSUE_TEMPLATE/bug_report.md`（遇到问题）和 `feature_request.md`（有个想法）；中英文 README 更新了参与说明。
+- **签名状态不变**：预览安装包仍是本地自签证书（`EnvAlign Local Code Signing`），不是公共受信任签名；SignPath Foundation 的免费代码签名申请已提交，正在等待结果。
+- 安装包：`EnvAlign-Setup-v0.2.0-rc.2-env9.exe`，SHA-256：`51BE952813CB603FB0D92E0EA5A9D399E7D05EDA049D1401211C849FD26B2D43`
+
+### English
+
+The version number is still **Security Revision 9**. Core alignment, detection, backup and restore logic are unchanged.
+
+- **IP-quality reminder in the node check**: the top of the panel now says that sites usually consider the IP's region, network type and reputation before timezone, language and other environment traits. If the IP is poor, aligning the other traits may still not help. There is no universal “good IP”; it depends on the use case, and one score does not prove “clean” or “safe”.
+- **Shared premise for all four prompts**: copying the ipinfo.io, Scamalytics, BrowserLeaks or combined prompt now starts with a request to explain, for the user's purpose, region match, residential/mobile vs. hosting/proxy VPN/Tor/blocklist, risk score, sharing and history, IPv4/IPv6/DNS consistency and stability. Missing data must be called “not found”; distinguish reported facts from inference.
+- **GitHub Issues guidance in the feedback dialog**: the dialog now states that this form is not uploaded automatically; it gives steps for `github.com/LiuDi-wq/env-align/issues` → New issue, says GitHub issues are public, suggests searching first, including Windows and app versions, and warns about privacy and unreviewed diagnostic packages. It has an expandable five-step guide plus **Copy a prompt for AI** and **Copy Issues URL** buttons.
+- **Copy a prompt for AI** includes the user's filled feedback fields and asks the AI to produce a short Chinese title and body, ask for missing information, avoid inventing facts, and remind the user to redact private data before posting.
+- **New repository issue templates**: `.github/ISSUE_TEMPLATE/bug_report.md` and `feature_request.md`; the Chinese and English README participation sections were updated.
+- **Signing status unchanged**: the preview installer is still signed with a local self-signed certificate (`EnvAlign Local Code Signing`), not a publicly trusted signature. The grant application to SignPath Foundation has been submitted and is pending.
+- Installer: `EnvAlign-Setup-v0.2.0-rc.2-env9.exe`, SHA-256: `51BE952813CB603FB0D92E0EA5A9D399E7D05EDA049D1401211C849FD26B2D43`

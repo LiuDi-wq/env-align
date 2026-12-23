@@ -105,7 +105,11 @@ const NODE_CHECK_PROMPTS = {
 
 报告如下：
 <依次贴 ipinfo、Scamalytics、BrowserLeaks 的报告>`
-};let nodeCheckPurpose = "";
+};
+const NODE_CHECK_IP_PRIORITY_PROMPT = `先说清一个前提：网站一般先看 IP 的区域、网络类型和信誉，再看时区、语言这些环境特征。IP 不行，环境特征对齐得再齐也不保证有用。“好 IP”没有统一标准，要看用途：是否和用途、地区匹配，是不是普通宽带或移动网络，有没有被标成机房、代理 VPN、Tor 或进入黑名单，风险分、共享和历史记录，IPv4/IPv6/DNS 是否一致，稳不稳定。请结合我的用途和下面的报告分析这些方面，分清报告事实和推断，缺数据就写“没查到”，不能只凭一家分数下“干净”或“安全”的结论。
+
+`;
+let nodeCheckPurpose = "";
 
 
 // #89 渲染收敛：会话级 regions 缓存（首次成功即记忆，失败可重试）+ 用户手动地区选择跟踪。
@@ -814,6 +818,9 @@ function makeButton(label, onClick) {
   return button;
 }
 const copyProblem = (text) => makeButton("复制说明", async (button) => { button.textContent = await copyText(text ?? problemText()) ? "已复制" : "没复制成，请自己选中文字复制"; });
+function issueAiPrompt() {
+  return `请把下面这段反馈整理成一条 GitHub issue，给我一个简短的中文标题和可以直接粘贴的正文。正文按“做了什么 / 看到什么 / 本来期待什么 / 什么时候出现 / 环境和版本”来写；能写复现步骤就写，缺少的信息就标出来并向我提问，不要编造我没填的内容。我要把正文发到公开的 GitHub issue，请先帮我删掉或打码密码、Cookie、令牌、邮箱、IP、姓名、电脑名等隐私；不要建议我贴未检查的诊断包、私钥或令牌。最后告诉我：去 github.com/LiuDi-wq/env-align/issues 点 New issue，选哪个模板，标题和正文分别贴在哪里。\n\n${problemText()}`;
+}
 const SCREENSHOT_TIP = "最好附一张截图：按 Win + Shift + S 自己截，再回到这里按 Ctrl + V 就能贴进来。软件不会替你截图。";
 /** 附件：什么格式都收。[{ name, file }] */
 let problemFiles = [];
@@ -930,6 +937,30 @@ function drawProblemForm(form) {
     kinds.appendChild(button);
   }
   form.appendChild(kinds);
+  const githubTip = document.createElement("div");
+  githubTip.className = "problem-github-tip";
+  const githubLine = document.createElement("p");
+  githubLine.textContent = "这里的表单不会自动上传。想在 GitHub 上公开反馈、让维护者跟进？打开 github.com/LiuDi-wq/env-align/issues，点 New issue，选“遇到问题”或“有个想法”。";
+  const githubDetails = document.createElement("details");
+  const githubSummary = document.createElement("summary");
+  githubSummary.textContent = "怎么在 GitHub 上发？（点开看）";
+  const githubSteps = document.createElement("ol");
+  for (const step of [
+    "先搜一下有没有相同的 issue；有的话就在那里补充。",
+    "点 New issue，选“遇到问题”或“有个想法”的模板。",
+    "写清做了什么、看到什么、本来期待什么、什么时候出现，再补 Windows 版本和软件版本；有截图更直观。",
+    "GitHub issue 是公开的。密码、Cookie、令牌、邮箱、IP、姓名、电脑名要打码；不要贴未检查的诊断包、私钥或令牌。",
+    "没有 GitHub 账号要先注册；不想公开，就直接把这里的反馈存到本机。"
+  ]) { const li = document.createElement("li"); li.textContent = step; githubSteps.appendChild(li); }
+  githubDetails.append(githubSummary, githubSteps);
+  const githubAsk = document.createElement("p");
+  githubAsk.textContent = "不会写？把下面几格随便填一填，点“复制问 AI 的话”，把复制的内容和你填的内容一起发给 AI；AI 整理后自己要核对再发。";
+  const githubPrivacy = document.createElement("p");
+  githubPrivacy.textContent = "发到 GitHub 是公开的；密码、Cookie、邮箱、IP、姓名等隐私不要放进去。";
+  githubTip.append(githubLine, githubDetails, githubAsk, githubPrivacy,
+    makeButton("复制问 AI 的话", async (button) => { button.textContent = await copyText(issueAiPrompt()) ? "已复制" : "没复制成，请自己选中文字复制"; }),
+    makeButton("复制 Issues 地址", async (button) => { button.textContent = await copyText("https://github.com/LiuDi-wq/env-align/issues/new/choose") ? "已复制" : "没复制成，请自己选中文字复制"; }));
+  form.appendChild(githubTip);
   for (const [key, label, example] of problemIsIdea ? IDEA_FIELDS : PROBLEM_FIELDS) {
     const row = document.createElement("label");
     const name = document.createElement("span");
@@ -1278,7 +1309,7 @@ function startEgressWatch() { egressWatchNext(5000); }
 window.envalignIpWatch = { checkNow: egressWatchTick, resetBaseline: () => { egressWatchMetadata = null; } };
 // ── 节点体检（外部网站）：只给链接、说明和可复制的提示词，不抓取、不自动上传。 ──
 async function copyNodePrompt(id, button) {
-  const text = NODE_CHECK_PROMPTS[id];
+  const text = NODE_CHECK_IP_PRIORITY_PROMPT + NODE_CHECK_PROMPTS[id];
   if (!text) return;
   const purpose = String(nodeCheckPurpose || "").trim() || "未说明";
   const ok = await copyText(`【我这次查这个出口的用途】${purpose}\n\n${text}`);
@@ -1322,6 +1353,7 @@ function nodeCheckSuccessHtml() {
 function nodeCheckPanelHtml() {
   return `<section class="report-panel nodecheck-panel" id="nodeCheckPanel" hidden>`
     + `<div class="report-head"><h3>节点体检（外部网站）</h3><button type="button" class="btn btn-off btn-small" id="btnNodeCheckClose">收起</button></div>`
+    + `<p class="nodecheck-priority"><strong>先说清楚：</strong>网站一般先看 IP 的区域、网络类型和信誉，再看时区、语言这些环境特征。<strong>IP 不行，环境特征对齐得再齐也不保证有用。</strong>“好 IP”没有统一标准，要看用途。下面让 AI 根据报告分析：是否和用途、地区匹配；是不是普通宽带或移动网络；有没有被标成机房、代理 VPN、Tor 或黑名单；风险分、共享和历史记录；IPv4/IPv6/DNS 是否一致；稳不稳定。不能只凭一家分数就下“干净”“安全”的结论。</p>`
     + `<label class="nodecheck-purpose"><b>这次查这个出口是做什么用？（可不填）</b><input id="nodeCheckPurpose" type="text" maxlength="160" placeholder="例如：家里宽带自查 / 公司网络检查 / 上线前看 IP 信誉"></label>`
     + `<p class="nodecheck-privacy">这些是外部网站：软件不会自动读取报告，也不会替你上传。点网站才用默认浏览器打开。把报告发给 AI，就等于把报告里的信息发给了 AI 服务——不要贴密码、Cookie、登录凭证，结果仅供参考。</p>`
     + `<p class="nodecheck-model-tip">想让 AI 分析得更稳：用你能选到的最新旗舰通用模型，打开深度思考/高推理强度，关掉联网搜索；不要用快速模式或小模型。</p>`

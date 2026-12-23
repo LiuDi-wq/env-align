@@ -1,6 +1,6 @@
 # EnvAlign (环境特征对齐器)
 
-[中文说明](README.md)
+[中文说明](README.md) · [Changelog](CHANGELOG.md)
 
 A Windows desktop utility that checks whether the current time zone, regional format, language, browser policy, and egress IP match a target region. It can apply selected settings and restore the original settings later.
 
@@ -14,15 +14,16 @@ A Windows desktop utility that checks whether the current time zone, regional fo
 - Automatic backup before changes, “continue recovery,” and verification after restoring.
 - A difference score, per-item detection results, and an exportable readable alignment report.
 - **External node check**: links to ipinfo.io, Scamalytics, and BrowserLeaks, with copyable AI prompts. The app does not scrape these sites or upload reports.
+- The node check first reminds you that IP ownership, network type and reputation usually matter more than time zone/language alignment; all four prompts ask the AI to explain what a “good IP” means for your purpose and what data is missing, without relying on a single score.
 - Egress IP change reminder: checks about every 30 seconds, and asks whether to switch or keep the current settings. It never changes settings automatically.
-- Local diagnostics and feedback exports (no automatic upload; review the contents before sharing).
+- Local diagnostics and feedback exports (no automatic upload; review the contents before sharing). The feedback dialog includes GitHub Issues guidance, expandable steps and a “copy an AI prompt” button; the repository provides bug and idea issue templates.
 - Browser policies are written for Chrome and Edge only. Other browsers are not covered.
 
 ## Download
 
 Download the versioned installer from GitHub Releases and compare its SHA-256 with the checksum in the release notes.
 
-This source snapshot corresponds to a modified 0.2.0-rc.2: the installer SHA-256 is `8CBE612905E7ECFAC0790B8E8FF1E18C3C6776E37F5D16E506871E6E64C1C2F9`. That build is signed with a **local self-signed certificate**. It is not publicly trusted; use the official SignPath-signed release when available.
+This source snapshot corresponds to a modified 0.2.0-rc.2 (Security Revision 9 supplementary update): the installer SHA-256 is `51BE952813CB603FB0D92E0EA5A9D399E7D05EDA049D1401211C849FD26B2D43`. That build is signed with a **local self-signed certificate**. It is not publicly trusted; use the official SignPath-signed release when available.
 
 ## Repository layout
 
