@@ -10,7 +10,7 @@ function deviationOf(signal) {
   if (signal.informational) return { text: "仅供参考", tone: "none" };
   return { text: riskLabel[signal.risk] || String(signal.risk ?? ""), tone: signal.risk };
 }
-const overallLabel = (score, level) => (level === "low" && score > 0 ? "偏差很小" : riskLabel[level] || level || "");
+const overallLabel = (score, level) => (level === "low" && score > 0 ? "轻微偏差（仍未对齐）" : riskLabel[level] || level || "");
 const scoreClass = (s) => s >= 71 ? "score-critical" : s >= 51 ? "score-high" : s >= 21 ? "score-medium" : "score-low";
 
 // ── 检测信号占位表（13 行） ──
@@ -1506,6 +1506,7 @@ function refresh() {
   document.getElementById("staleNote")?.remove();
   startCheck();
 }
+let initialCheckStarted = false;
 let autoCheckTimer = 0;
 /** 切换成功后，等 summary 这一轮渲染结束再自动检测，避免仍处于 fix 锁里。 */
 function scheduleAutoCheck() {
@@ -1791,7 +1792,9 @@ function renderFullContent(data) {
   loadRegions().then(() => {
     const sel = document.getElementById("regionSelect");
     if (sel && savedRegion) sel.value = savedRegion;
-    loadStatus();
+    loadStatus().then(() => {
+      if (!initialCheckStarted) { initialCheckStarted = true; startCheck(); }
+    });
   });
 }
 

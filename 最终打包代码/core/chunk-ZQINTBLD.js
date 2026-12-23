@@ -73,12 +73,7 @@ function getRiskLevel(score) {
   if (score >= 21) return "medium";
   return "low";
 }
-function getAccessStatus(score) {
-  if (score >= 70) return "restricted";
-  if (score >= 40) return "possibly_supported";
-  if (score > 0) return "unknown";
-  return "supported";
-}
+
 var PERSIST_FIXABLE = /* @__PURE__ */ new Set([
   "timezone",
   "language",
@@ -184,14 +179,11 @@ function generateRecommendations(signals, score) {
 function buildCheckResponse(signals, ipIntel, region) {
   const score = calculateScore(signals);
   const riskLevel = getRiskLevel(score);
-  const status = getAccessStatus(score);
   const recommendations = generateRecommendations(signals, score);
   return {
     score,
     riskLevel,
-    status,
     region,
-    matchedRegion: null,
     signals,
     ipIntelligence: ipIntel,
     recommendations
