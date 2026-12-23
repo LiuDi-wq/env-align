@@ -1523,6 +1523,19 @@ async function loadRegions() {
   } catch { /* 回落静态选项 */ }
 }
 
+function updateAdminNotice(isAdmin) {
+  const existing = document.getElementById("adminWarning");
+  if (isAdmin !== false) { if (existing) existing.remove(); return; }
+  if (existing) return;
+  const bar = document.querySelector(".status-bar");
+  if (!bar) return;
+  const warning = document.createElement("div");
+  warning.id = "adminWarning";
+  warning.className = "admin-warning";
+  warning.setAttribute("role", "alert");
+  warning.innerHTML = "<strong>未以管理员身份运行：对齐不会生效。</strong>请关闭这个窗口，右键桌面“环境特征对齐器”快捷方式，选“以管理员身份运行”。";
+  bar.insertAdjacentElement("afterend", warning);
+}
 async function loadStatus({ keepHint = false } = {}) {
   try {
     const res = await fetch("/api/status");
@@ -1533,6 +1546,7 @@ async function loadStatus({ keepHint = false } = {}) {
       return;
     }
     const status = await res.json();
+    updateAdminNotice(status.isAdmin);
     clearTimeout(busyTimer);
     if (status?.busy === "fix") {
       showBusy();

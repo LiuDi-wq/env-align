@@ -3194,7 +3194,7 @@ function createNativeLocaleRegistry(runner) {
     removeLocale: () => removeRegistryValue(runner, localePath, "LocaleName"),
     readLanguages: () => runPowerShellJson(
       runner,
-      "$ErrorActionPreference='Stop';$items=foreach($item in Get-WinUserLanguageList){[pscustomobject]@{languageTag=[string]$item.LanguageTag;inputMethodTips=[string[]]@($item.InputMethodTips);spellchecking=[bool]$item.Spellchecking;handwriting=[bool]$item.Handwriting}};$override=$null;try{$current=Get-WinDefaultInputMethodOverride;if($null -ne $current -and -not [string]::IsNullOrEmpty([string]$current.InputMethodTip)){$override=[string]$current.InputMethodTip}}catch{};$result=[pscustomobject]@{languages=@($items);defaultInputMethodTip=$override};ConvertTo-Json -InputObject $result -Depth 8 -Compress"
+      "$ErrorActionPreference='Stop';$items=foreach($item in Get-WinUserLanguageList){[pscustomobject]@{languageTag=[string]$item.LanguageTag;inputMethodTips=[string[]]@($item.InputMethodTips);spellchecking=[bool]$item.Spellchecking;handwriting=[bool]$item.Handwriting}};$override=$null;try{$current=Get-WinDefaultInputMethodOverride;if($null -ne $current -and -not [string]::IsNullOrEmpty([string]$current.InputMethodTip)){$override=[string]$current.InputMethodTip}}catch{};$raw=@(Get-WinUserLanguageList);$profileKey='HKCU:\\Control Panel\\International\\User Profile';$langs=@((Get-Item -LiteralPath $profileKey).GetValue('Languages'));if($raw.Count -eq 1 -and ([string]$raw[0].LanguageTag).Contains(' ') -and $langs.Count -gt 1){$items=@(foreach($tag in $langs){$sk=Get-Item -LiteralPath (Join-Path $profileKey $tag);$tips=@($sk.GetValueNames() | Where-Object {$_ -ne 'CachedLanguageName'} | Sort-Object { [int]$sk.GetValue($_) } | ForEach-Object { [string]$_ });[pscustomobject]@{languageTag=[string]$tag;inputMethodTips=[string[]]$tips;spellchecking=[bool]$raw[0].Spellchecking;handwriting=[bool]$raw[0].Handwriting}})}$result=[pscustomobject]@{languages=@($items);defaultInputMethodTip=$override};ConvertTo-Json -InputObject $result -Depth 8 -Compress"
     ),
     writeLanguages: async function writeLanguages(value) {
       if (isLanguageEnsure(value)) {
@@ -3202,7 +3202,7 @@ function createNativeLocaleRegistry(runner) {
         if (value.base !== void 0) await writeLanguages(value.base);
         return writePowerShellJson(
           runner,
-          "$tag=[string]$value.ensureLanguage;$drop=@($value.dropLanguages|ForEach-Object{[string]$_});$list=Get-WinUserLanguageList;foreach($item in @($list|Where-Object{$drop -contains [string]$_.LanguageTag})){$list.Remove($item)|Out-Null};if(@($list|Where-Object{[string]$_.LanguageTag -ieq $tag}).Count -eq 0){$list.Add($tag)|Out-Null};Set-WinUserLanguageList -LanguageList $list -Force",
+          "$tag=[string]$value.ensureLanguage;$drop=@($value.dropLanguages|ForEach-Object{[string]$_});$list=Get-WinUserLanguageList;foreach($item in @($list|Where-Object{$drop -contains [string]$_.LanguageTag})){$list.Remove($item)|Out-Null};if(@($list|Where-Object{[string]$_.LanguageTag -ieq $tag}).Count -eq 0){$new=New-WinUserLanguageList -Language $tag;$list.Add($new[0])|Out-Null};Set-WinUserLanguageList -LanguageList $list -Force",
           { ensureLanguage: value.ensureLanguage, dropLanguages: value.dropLanguages.flatMap((tag) => [tag, fullLanguageTag(tag)]) }
         );
       }

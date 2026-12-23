@@ -18,12 +18,13 @@ A Windows desktop utility that checks whether the current time zone, regional fo
 - Egress IP change reminder: checks about every 30 seconds, and asks whether to switch or keep the current settings. It never changes settings automatically.
 - Local diagnostics and feedback exports (no automatic upload; review the contents before sharing). The feedback dialog includes GitHub Issues guidance, expandable steps and a “copy an AI prompt” button; the repository provides bug and idea issue templates.
 - Browser policies are written for Chrome and Edge only. Other browsers are not covered.
+- If EnvAlign is not running as administrator, a notice below the status bar says that alignment will not take effect and explains how to reopen it as administrator.
 
 ## Download
 
 Download the versioned installer from GitHub Releases and compare its SHA-256 with the checksum in the release notes.
 
-This source snapshot corresponds to a modified 0.2.0-rc.2 (Security Revision 9 supplementary update): the installer SHA-256 is `388B8E62D600E1E11A33B657D38DE75B463AB348DD4AF74DBE08F1675BA571C7`. That build is signed with a **local self-signed certificate**. It is not publicly trusted; use the official SignPath-signed release when available.
+This source snapshot corresponds to a modified 0.2.0-rc.2 (Security Revision 9 supplementary update): the installer SHA-256 is `9F5CE3035864649DB7522C20491CD13935ACB81EA5142C2AE3D67554006D8363`. That build is signed with a **local self-signed certificate**. It is not publicly trusted; use the official SignPath-signed release when available.
 
 ## Repository layout
 

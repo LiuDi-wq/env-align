@@ -12,8 +12,10 @@
 - **「复制问 AI 的话」**：会把已填写的反馈字段一起带上，并要求 AI 给出简短中文标题和正文、缺信息先问、不要编造、公开前提醒打码隐私。
 - **仓库新增 Issue 模板**：`.github/ISSUE_TEMPLATE/bug_report.md`（遇到问题）和 `feature_request.md`（有个想法）；中英文 README 更新了参与说明。
 - **修复启动前校验**：给 native helper 签名后，`native/envalign-native-helper.exe.sha256` 还留着签名前的旧摘要，启动前检查报“Native helper digest mismatch”。已更新该 sidecar 和 `core/files.json`，并实际点“启动”验证：现在会正常弹出首次备份确认框，不再报错。
+- **修复自建模板“语言列表”启动失败（内核）**：Windows 的 `Get-WinUserLanguageList` 在同时存在中文和英文时，会把两项读成一条带空格的合并标签（“zh-Hans-CN en-US”），导致写后读回校验误判、全部回滚。现在遇到这种系统读回异常时，按 `HKCU\Control Panel\International\User Profile\Languages` 及输入法子键重建正确的语言列表；追加语言也改用 `New-WinUserLanguageList` 对象。已实测管理员权限下自定义模板启动成功、无回滚，随后还原回 daily/healthy。
+- **新增未管理员提醒**：`/api/status` 检测当前进程是否以管理员身份运行；不是的话，状态条下方显示红边横幅“未以管理员身份运行：对齐不会生效。”并提示关闭后右键快捷方式选“以管理员身份运行”。已实测普通权限启动会显示警告；管理员上下文返回 true、普通权限返回 false。
 - **签名状态不变**：预览安装包仍是本地自签证书（`EnvAlign Local Code Signing`），不是公共受信任签名；SignPath Foundation 的免费代码签名申请已提交，正在等待结果。
-- 安装包：`EnvAlign-Setup-v0.2.0-rc.2-env9.exe`，SHA-256：`388B8E62D600E1E11A33B657D38DE75B463AB348DD4AF74DBE08F1675BA571C7`
+- 安装包：`EnvAlign-Setup-v0.2.0-rc.2-env9.exe`，SHA-256：`9F5CE3035864649DB7522C20491CD13935ACB81EA5142C2AE3D67554006D8363`
 
 ### English
 
@@ -25,5 +27,7 @@ The version number is still **Security Revision 9**. Core alignment, detection, 
 - **Copy a prompt for AI** includes the user's filled feedback fields and asks the AI to produce a short Chinese title and body, ask for missing information, avoid inventing facts, and remind the user to redact private data before posting.
 - **New repository issue templates**: `.github/ISSUE_TEMPLATE/bug_report.md` and `feature_request.md`; the Chinese and English README participation sections were updated.
 - **Fixed the preflight digest check**: after signing the native helper, its separate `native/envalign-native-helper.exe.sha256` sidecar still held the pre-signing digest, so the preflight check reported a "Native helper digest mismatch". The sidecar and `core/files.json` were updated. Verified by actually clicking Start: the normal first-backup confirmation dialog now appears, without the error.
+- **Fixed custom-template language-list start failure (core)**: when both Chinese and English are present, Windows' `Get-WinUserLanguageList` can read them as a single space-joined tag (“zh-Hans-CN en-US”), causing the post-write readback check to reject the write and roll everything back. When this malformed system readback is seen, the app now rebuilds the correct list from `HKCU\Control Panel\International\User Profile\Languages` and the input-method subkeys; adding a language also uses `New-WinUserLanguageList` objects. Verified with an elevated custom-template start that succeeds without rollback, followed by a restore to daily/healthy.
+- **Added an admin-rights warning**: `/api/status` now reports whether the process is elevated. When it is not, a red-bordered banner below the status bar says that alignment will not take effect and tells the user to close the window and right-click the shortcut, then choose Run as administrator. Verified the warning on non-elevated startup; the check returns true in an elevated context and false in a normal one.
 - **Signing status unchanged**: the preview installer is still signed with a local self-signed certificate (`EnvAlign Local Code Signing`), not a publicly trusted signature. The grant application to SignPath Foundation has been submitted and is pending.
-- Installer: `EnvAlign-Setup-v0.2.0-rc.2-env9.exe`, SHA-256: `388B8E62D600E1E11A33B657D38DE75B463AB348DD4AF74DBE08F1675BA571C7`
+- Installer: `EnvAlign-Setup-v0.2.0-rc.2-env9.exe`, SHA-256: `9F5CE3035864649DB7522C20491CD13935ACB81EA5142C2AE3D67554006D8363`

@@ -1139,11 +1139,29 @@ async function handleReminder(orchestrator, res) {
   }
   sendJson(res, { due, days });
 }
+let cachedIsAdmin = undefined;
+function checkIsAdmin() {
+  if (cachedIsAdmin !== undefined) return Promise.resolve(cachedIsAdmin);
+  return new Promise((resolve) => {
+    const child = spawn("powershell.exe", [
+      "-NoProfile", "-NonInteractive", "-Command",
+      "$p=New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent());if($p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){'true'}else{'false'}"
+    ], { windowsHide: true });
+    let out = "";
+    child.stdout.on("data", (chunk) => { out += chunk; });
+    child.on("error", () => resolve(undefined));
+    child.on("close", (code) => {
+      const value = code === 0 ? out.trim() : "";
+      if (value === "true" || value === "false") { cachedIsAdmin = value === "true"; resolve(cachedIsAdmin); }
+      else resolve(undefined);
+    });
+  });
+}
 async function handleStatus(orchestrator, res) {
   // 前后各看一次：读的过程中开始或结束的操作也算进行中
   const before = orchestrator.busyKind();
   const status = await (await orchestrator.getRuntime()).status();
-  sendJson(res, { ...status, busy: before || orchestrator.busyKind(), ...before ? {} : { unfinished: await unfinishedSteps(status) } });
+  sendJson(res, { ...status, isAdmin: await checkIsAdmin(), busy: before || orchestrator.busyKind(), ...before ? {} : { unfinished: await unfinishedSteps(status) } });
 }
 async function handleIpNow(orchestrator, res) {
   let ipIntel = null;
