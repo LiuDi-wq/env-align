@@ -23,7 +23,7 @@ A Windows desktop utility that checks whether the current time zone, regional fo
 
 Download the versioned installer from GitHub Releases and compare its SHA-256 with the checksum in the release notes.
 
-This source snapshot corresponds to a modified 0.2.0-rc.2 (Security Revision 9 supplementary update): the installer SHA-256 is `51BE952813CB603FB0D92E0EA5A9D399E7D05EDA049D1401211C849FD26B2D43`. That build is signed with a **local self-signed certificate**. It is not publicly trusted; use the official SignPath-signed release when available.
+This source snapshot corresponds to a modified 0.2.0-rc.2 (Security Revision 9 supplementary update): the installer SHA-256 is `388B8E62D600E1E11A33B657D38DE75B463AB348DD4AF74DBE08F1675BA571C7`. That build is signed with a **local self-signed certificate**. It is not publicly trusted; use the official SignPath-signed release when available.
 
 ## Repository layout
 

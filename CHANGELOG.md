@@ -11,8 +11,9 @@
 - **反馈弹窗增加 GitHub Issues 引导**：说明本页表单不会自动上传；给出 `github.com/LiuDi-wq/env-align/issues` → New issue 的步骤；写明 GitHub 是公开的、先搜重、附 Windows 和软件版本、隐私与未检查诊断包的提醒。可展开看 5 条步骤，并新增「复制问 AI 的话」「复制 Issues 地址」按钮。
 - **「复制问 AI 的话」**：会把已填写的反馈字段一起带上，并要求 AI 给出简短中文标题和正文、缺信息先问、不要编造、公开前提醒打码隐私。
 - **仓库新增 Issue 模板**：`.github/ISSUE_TEMPLATE/bug_report.md`（遇到问题）和 `feature_request.md`（有个想法）；中英文 README 更新了参与说明。
+- **修复启动前校验**：给 native helper 签名后，`native/envalign-native-helper.exe.sha256` 还留着签名前的旧摘要，启动前检查报“Native helper digest mismatch”。已更新该 sidecar 和 `core/files.json`，并实际点“启动”验证：现在会正常弹出首次备份确认框，不再报错。
 - **签名状态不变**：预览安装包仍是本地自签证书（`EnvAlign Local Code Signing`），不是公共受信任签名；SignPath Foundation 的免费代码签名申请已提交，正在等待结果。
-- 安装包：`EnvAlign-Setup-v0.2.0-rc.2-env9.exe`，SHA-256：`51BE952813CB603FB0D92E0EA5A9D399E7D05EDA049D1401211C849FD26B2D43`
+- 安装包：`EnvAlign-Setup-v0.2.0-rc.2-env9.exe`，SHA-256：`388B8E62D600E1E11A33B657D38DE75B463AB348DD4AF74DBE08F1675BA571C7`
 
 ### English
 
@@ -23,5 +24,6 @@ The version number is still **Security Revision 9**. Core alignment, detection, 
 - **GitHub Issues guidance in the feedback dialog**: the dialog now states that this form is not uploaded automatically; it gives steps for `github.com/LiuDi-wq/env-align/issues` → New issue, says GitHub issues are public, suggests searching first, including Windows and app versions, and warns about privacy and unreviewed diagnostic packages. It has an expandable five-step guide plus **Copy a prompt for AI** and **Copy Issues URL** buttons.
 - **Copy a prompt for AI** includes the user's filled feedback fields and asks the AI to produce a short Chinese title and body, ask for missing information, avoid inventing facts, and remind the user to redact private data before posting.
 - **New repository issue templates**: `.github/ISSUE_TEMPLATE/bug_report.md` and `feature_request.md`; the Chinese and English README participation sections were updated.
+- **Fixed the preflight digest check**: after signing the native helper, its separate `native/envalign-native-helper.exe.sha256` sidecar still held the pre-signing digest, so the preflight check reported a "Native helper digest mismatch". The sidecar and `core/files.json` were updated. Verified by actually clicking Start: the normal first-backup confirmation dialog now appears, without the error.
 - **Signing status unchanged**: the preview installer is still signed with a local self-signed certificate (`EnvAlign Local Code Signing`), not a publicly trusted signature. The grant application to SignPath Foundation has been submitted and is pending.
-- Installer: `EnvAlign-Setup-v0.2.0-rc.2-env9.exe`, SHA-256: `51BE952813CB603FB0D92E0EA5A9D399E7D05EDA049D1401211C849FD26B2D43`
+- Installer: `EnvAlign-Setup-v0.2.0-rc.2-env9.exe`, SHA-256: `388B8E62D600E1E11A33B657D38DE75B463AB348DD4AF74DBE08F1675BA571C7`
