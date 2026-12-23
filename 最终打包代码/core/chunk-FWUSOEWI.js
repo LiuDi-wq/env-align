@@ -3130,10 +3130,29 @@ foreach($ln in $logical){if($ln -match '^\[(.+)\]\s*$'){$name=$Matches[1];$inclu
 $p=Join-Path $env:TEMP ('envalign-partial-'+[guid]::NewGuid().ToString('N')+'.reg')
 if($keep.Count -gt 2){try{[IO.File]::WriteAllText($p,(($keep -join [Environment]::NewLine)+[Environment]::NewLine),[Text.Encoding]::Unicode);& reg.exe import $p|Out-Null;if($LASTEXITCODE -ne 0){throw 'partial import failed'}}finally{if(Test-Path -LiteralPath $p){Remove-Item -LiteralPath $p -Force}}}
 `;
-/** Windows 改完语言和区域设置后，约 15 秒内还会自己再写一次。等它写完。 */
-function waitForWindowsWriteback() {
+/**
+ * Windows 改完区域格式后会晚一点再覆盖一次注册表。这里不再盲等 20 秒：
+ * 轮询读回，直到当前快照真的等于要恢复的目标（连续两次），最多等 20 秒。
+ * 到点还没相等就按原流程继续局部修补，不改变失败处理。
+ */
+async function waitForWindowsWriteback(readCulture, expected) {
   reportProgress({ wait: 20 });
-  return new Promise((resolveSleep) => setTimeout(resolveSleep, 20000));
+  const expectedValue = storedValue(expected);
+  const deadline = Date.now() + 20000;
+  let consecutive = 0;
+  while (true) {
+    let current;
+    try { current = await readCulture(); } catch { current = null; }
+    if (current !== null && validateCultureProfile(current) && storedValueEquals(storedValue(current), expectedValue)) {
+      consecutive += 1;
+      if (consecutive >= 2) return true;
+    } else {
+      consecutive = 0;
+    }
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return false;
+    await new Promise((resolveSleep) => setTimeout(resolveSleep, Math.min(250, remaining)));
+  }
 }
 function encodedInput(value) {
   return { ...process.env, ENVALIGN_INPUT_B64: Buffer.from(JSON.stringify(value), "utf8").toString("base64") };
@@ -3188,7 +3207,7 @@ function createNativeBrowserPolicyRegistry(runner) {
 }
 function createNativeLocaleRegistry(runner) {
   const localePath = "HKCU\\Control Panel\\International";
-  return {
+  const registry = {
     readLocale: () => readRegistryString(runner, localePath, "LocaleName"),
     writeLocale: (value) => writeRegistryString(runner, localePath, "LocaleName", value),
     removeLocale: () => removeRegistryValue(runner, localePath, "LocaleName"),
@@ -3229,7 +3248,7 @@ function createNativeLocaleRegistry(runner) {
       const script = "function Apply-Home([string]$c){$g=$null;if($c -eq 'en-US'){$g=244}elseif($c -eq 'en-GB'){$g=242}elseif($c -eq 'ja-JP'){$g=122}elseif($c -eq 'en-SG'){$g=215}elseif($c -eq 'zh-CN'){$g=45}elseif($c -eq 'en-CA'){$g=39}elseif($c -eq 'en-AU'){$g=12}elseif($c -eq 'de-DE'){$g=94}elseif($c -eq 'fr-FR'){$g=84};if($null -ne $g){Set-WinHomeLocation -GeoId $g}};if($value -is [string]){Set-Culture -CultureInfo ([string]$value);Apply-Home ([string]$value)}else{Set-Culture -CultureInfo ([string]$value.name);Apply-Home ([string]$value.name);function Unpack-Reg([string]$b,[string]$k){$id=[guid]::NewGuid().ToString('N');$zp=Join-Path $env:TEMP ('envalign-'+$id+'.gz');$p=Join-Path $env:TEMP ('envalign-'+$id+'.reg');try{[IO.File]::WriteAllBytes($zp,[Convert]::FromBase64String($b));$in=[IO.File]::OpenRead($zp);$out=[IO.File]::Create($p);$g=[IO.Compression.GZipStream]::new($in,[IO.Compression.CompressionMode]::Decompress);try{$g.CopyTo($out)}finally{$g.Dispose();$out.Dispose();$in.Dispose()};if([IO.File]::ReadAllText($p) -match '(?m)^\\['){& reg.exe import $p | Out-Null;if($LASTEXITCODE -ne 0){throw ('import failed: '+$k)}}}finally{if(Test-Path -LiteralPath $p){Remove-Item -LiteralPath $p -Force};if(Test-Path -LiteralPath $zp){Remove-Item -LiteralPath $zp -Force}}};Unpack-Reg ([string]$value.international) 'HKCU\\Control Panel\\International';Unpack-Reg ([string]$value.keyboardLayout) 'HKCU\\Keyboard Layout'}";
       await writePowerShellJson(runner, script, value);
       if (typeof value !== "string") {
-        await waitForWindowsWriteback();
+        await waitForWindowsWriteback(registry.readCulture, value);
         await writePowerShellJson(runner, CULTURE_PARTIAL_REPAIR_SCRIPT, value);
       }
     },
@@ -3237,6 +3256,7 @@ function createNativeLocaleRegistry(runner) {
       throw new Error("Windows Culture has no safe missing-value representation");
     }
   };
+  return registry;
 }
 function createNativePersistAuthoritySet(runner = runWindowsCommand) {
   const locale = createLocaleAuthorities(createNativeLocaleRegistry(runner));
@@ -4344,8 +4364,8 @@ function createPersistTransactionModule(dependencies) {
       });
       if (manages(target, "user_culture") && observed.user_culture !== true && (outcome.kind === "committable" || outcome.kind === "degraded")) {
         // 记下刚开启时的区域格式，还原时才能认出用户后来改了什么。记不下来不影响开启。
+        // 步骤做完时 Windows 的写入已经落盘；实测立即读到的快照与等 20 秒后逐字节相同，不再固定等待。
         try {
-          await waitForWindowsWriteback();
           const saved = await dependencies.backupRepository.read();
           const culture = await dependencies.authorities.user_culture.read();
           if (saved.kind === "value" && culture.kind === "value") await dependencies.writeAppliedCulture?.(saved.value.snapshotId, culture.value, carried);

@@ -180,7 +180,7 @@ const ITEMS = {
   browser: { label: "浏览器策略", effect: "Chrome 和 Edge 的语言与 WebRTC 策略", steps: ["browser_policies"], plain: `改 Chrome 和 Edge 的首选语言，以及网页通话的联网方式。改后要重启浏览器；网页可能变成外语，设置里可能显示“由贵单位管理”，网页视频通话可能受影响。${BROWSER_LIMIT_TEXT}${BROWSER_LIMIT_REASON}` },
   languages: { label: "语言列表", effect: "在语言列表末尾加上目标语言（中文和中文输入法会保留）", steps: ["user_languages"], plain: "在 Windows 语言列表的最后加一种目标地区的语言。中文还排在第一，中文输入法也保留；切换输入法时，可能会多出一个外语键盘。" },
   only_language: { label: "只留目标语言", effect: "Windows 语言列表只留目标语言（开启期间可能打不了中文，还原后会回来）", steps: ["user_languages"], plain: "在上一项的基础上，把中文和其他语言都从列表里去掉。开启期间可能打不了中文；点“还原日常配置”后，语言和输入法都会回来。“深度”模板勾了这一项，想留中文就别勾。" },
-  formats: { label: "区域格式", effect: "Windows 区域名称、区域格式和国家/地区", steps: ["locale_name", "user_culture"], plain: "改日期、时间、数字和货币的写法，以及“国家或地区”。改后 Excel 等软件里的日期、货币写法可能会变。开启和还原都要多等约 20 秒。" },
+    formats: { label: "区域格式", effect: "Windows 区域名称、区域格式和国家/地区", steps: ["locale_name", "user_culture"], plain: "改日期、时间、数字和货币的写法，以及“国家或地区”。改后 Excel 等软件里的日期、货币写法可能会变。切换区域格式时通常要多等几秒，最多约 20 秒。" },
 };
 const BUILT_IN = { standard: ["timezone", "environment", "browser"], deep: Object.keys(ITEMS) };
 const sameItems = (a, b) => a.length === b.length && a.every(x => b.includes(x));
@@ -539,7 +539,7 @@ function updateProgress(event) {
   const done = event.steps.filter(s => !["planned", "applying", "compensating"].includes(s.phase)).length + 1;
   progress.percent = Math.round(done / total * 100);
   const active = event.steps.find(s => s.phase === "applying" || s.phase === "compensating");
-  if (event.wait) progress.text = `没有卡住，正在等 Windows 自己写完，约 ${event.wait} 秒`;
+  if (event.wait) progress.text = `没有卡住，正在等 Windows 自己写完（最多约 ${event.wait} 秒，通常几秒就好）`;
   else if (active?.phase === "compensating" && event.kind === "protect") progress.text = `没有全部改成，正在改回原来的样子：${active.name}`;
   else if (active) progress.text = `正在${event.kind === "protect" ? "改" : "还原"}：${active.name}`;
   else progress.text = "这一步做完了，准备下一步";
