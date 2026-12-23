@@ -20,12 +20,13 @@ A Windows desktop utility that checks whether the current time zone, regional fo
 - Local diagnostics and feedback exports (no automatic upload; review the contents before sharing). The feedback dialog includes GitHub Issues guidance, expandable steps and a “copy an AI prompt” button; the repository provides bug and idea issue templates.
 - Browser policies are written for Chrome and Edge only. Other browsers are not covered.
 - If EnvAlign is not running as administrator, a notice below the status bar says that alignment will not take effect and explains how to reopen it as administrator.
+- Requests administrator by default: double-clicking the app or shortcut prompts for Windows UAC confirmation, then starts elevated. No right-click → Run as administrator needed.
 
 ## Download
 
 Download the versioned installer from GitHub Releases and compare its SHA-256 with the checksum in the release notes.
 
-This source snapshot corresponds to a modified 0.2.0-rc.2 (Security Revision 9 supplementary update): the installer SHA-256 is `FA8758BF10AD99D720CF08C1F6924D56F6B0470B6C2CAD1302C4574714ADE8ED`. That build is signed with a **local self-signed certificate**. It is not publicly trusted; use the official SignPath-signed release when available.
+This source snapshot corresponds to a modified 0.2.0-rc.2 (Security Revision 9 supplementary update): the installer SHA-256 is `914F2DFD37370146A78641AB86FAA0A6122FC51E065FB366CDCD70D826C2194E`. That build is signed with a **local self-signed certificate**. It is not publicly trusted; use the official SignPath-signed release when available.
 
 ## Repository layout
 
