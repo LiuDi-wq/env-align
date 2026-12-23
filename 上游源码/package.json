@@ -1,0 +1,93 @@
+{
+  "name": "cc-fix",
+  "version": "0.2.0-rc.2",
+  "description": "Claude Code 环境安全检测与修复 CLI 工具",
+  "type": "module",
+  "bin": {
+    "cc-fix": "dist/index.js"
+  },
+  "scripts": {
+    "prepare": "node scripts/prepare-hooks.mjs",
+    "prepack": "node scripts/release/prune-dist-maps.mjs",
+    "dev": "tsup --watch",
+    "build": "tsup",
+    "start": "node dist/index.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:coverage": "node scripts/run-coverage.mjs",
+    "test:integration": "vitest run src/persist/runtime.test.ts src/gui/server.test.ts src/cli/cli.integration.test.ts",
+    "test:gui": "vitest run src/gui/server.test.ts src/gui/session.test.ts && playwright test",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "build:core": "tsup",
+    "build:desktop": "cargo build --release --locked --manifest-path src-tauri/Cargo.toml",
+    "build:installer": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-installer.ps1",
+    "verify:payload": "node scripts/verify-windows-payload.mjs",
+    "test:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/Test-InstallerLifecycle.ps1",
+    "release:evidence": "node scripts/release/build-evidence.mjs",
+    "verify:npm": "node scripts/release/verify-npm.mjs",
+    "verify:evidence": "node scripts/release/verify-evidence.mjs",
+    "release:bundle": "pnpm build:installer && pnpm release:evidence",
+    "check:version": "node scripts/check-version-consistency.mjs",
+    "check:docs": "node scripts/check-doc-consistency.mjs",
+    "check:toolchain": "node scripts/validate-toolchain-lock.mjs",
+    "check:ci-gates": "node scripts/ci/check-versions.mjs && node scripts/ci/check-licenses.mjs && node scripts/ci/check-secrets.mjs",
+    "check:ci-vulns": "node scripts/ci/check-runtime-vulns.mjs",
+    "release:validate": "pnpm check:version && pnpm check:toolchain && pnpm check:docs"
+  },
+  "keywords": [
+    "claude",
+    "claude-code",
+    "environment-checker",
+    "risk-analysis",
+    "anthropic",
+    "cursor",
+    "claude-desktop",
+    "cli",
+    "security",
+    "windows",
+    "desktop-app",
+    "tauri",
+    "webview2",
+    "timezone",
+    "locale",
+    "nodejs",
+    "typescript",
+    "rust"
+  ],
+  "license": "MIT",
+  "author": "cc-fix contributors",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gongyijie85/cc-fix.git"
+  },
+  "homepage": "https://github.com/gongyijie85/cc-fix#readme",
+  "bugs": {
+    "url": "https://github.com/gongyijie85/cc-fix/issues"
+  },
+  "files": [
+    "dist",
+    "scripts/prepare-hooks.mjs",
+    "assets",
+    "native"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.13.0",
+    "@playwright/test": "^1.62.1",
+    "@tauri-apps/cli": "2.11.4",
+    "@types/node": "^20.17.0",
+    "@vitest/coverage-v8": "^2.1.0",
+    "chalk": "^5.3.0",
+    "cli-table3": "^0.6.5",
+    "commander": "^12.1.0",
+    "tsup": "^8.3.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  }
+}

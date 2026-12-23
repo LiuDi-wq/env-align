@@ -1,0 +1,11 @@
+node_modules/
+__pycache__/
+*.pyc
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+/build/
+/output/
+/payload/runtime/
+/上游源码/src-tauri/target/

@@ -1,0 +1,56 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build output
+dist/
+native-helper/target/
+src-tauri/target/
+src-tauri/gen/
+
+# IDE
+.vscode/
+.idea/
+.qoder/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment
+.env
+.env.local
+
+# Test coverage
+coverage/
+.test-results/
+test-results/
+playwright-report/
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Backup files (runtime generated)
+persist-backup.json
+
+# Wayfinder research evidence and local worktrees (preserve locally, never package)
+.wayfinder/temp/
+.wayfinder/worktrees/
+.worktrees/
+/release/
+
+# Local one-off e2e probes (screenshots / scripts; not product assets)
+/e2e-*.png
+/e2e-*.mjs
+/e2e-*.ps1
+/e2e-*-result.txt
+.wayfinder/temp/map-*-body.md
+.wayfinder/temp/map-*-close-body.md
+.gstack/
+
+# Dev-only native helper mirror (built by cargo; not shipped to npm)
+/native/

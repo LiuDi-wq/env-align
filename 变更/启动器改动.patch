@@ -1,0 +1,103 @@
+diff --git a/src-tauri/Cargo.toml b/src-tauri/Cargo.toml
+index e4763e5..0e06438 100644
+--- a/src-tauri/Cargo.toml
++++ b/src-tauri/Cargo.toml
+@@ -1,7 +1,7 @@
+ [package]
+ name = "cc-fix-desktop"
+ version = "0.2.0-rc.2"
+-description = "CC-Fix Windows desktop shell"
++description = "EnvAlign Windows desktop shell"
+ edition = "2024"
+ license = "MIT"
+ 
+diff --git a/src-tauri/src/main.rs b/src-tauri/src/main.rs
+index b82a9e9..5602c3c 100644
+--- a/src-tauri/src/main.rs
++++ b/src-tauri/src/main.rs
+@@ -81,7 +81,7 @@ mod tests {
+             Some(std::ffi::OsString::from("C:\\evil\\node.exe")),
+             false,
+             "CC_FIX_NODE_EXE",
+-            PathBuf::from("C:\\Program Files\\CC-Fix\\runtime\\node.exe"),
++            PathBuf::from("C:\\Program Files\\EnvAlign\\runtime\\node.exe"),
+         )
+         .unwrap_err();
+         assert!(error.contains("CC_FIX_NODE_EXE"));
+@@ -94,7 +94,7 @@ mod tests {
+             Some(std::ffi::OsString::from("D:\\repo\\.wayfinder\\temp\\node.exe")),
+             true,
+             "CC_FIX_NODE_EXE",
+-            PathBuf::from("C:\\Program Files\\CC-Fix\\runtime\\node.exe"),
++            PathBuf::from("C:\\Program Files\\EnvAlign\\runtime\\node.exe"),
+         )
+         .unwrap();
+         assert_eq!(path, PathBuf::from("D:\\repo\\.wayfinder\\temp\\node.exe"));
+@@ -102,7 +102,7 @@ mod tests {
+ 
+     #[test]
+     fn absent_overrides_fall_back_to_the_install_directory() {
+-        let fallback = PathBuf::from("C:\\Program Files\\CC-Fix\\core\\sidecar.js");
++        let fallback = PathBuf::from("C:\\Program Files\\EnvAlign\\core\\sidecar.js");
+         let path = decide_install_path(None, false, "CC_FIX_GUI_SIDECAR", fallback.clone()).unwrap();
+         assert_eq!(path, fallback);
+     }
+@@ -218,7 +218,7 @@ impl CommandFlags for Command {
+ #[cfg(windows)]
+ fn show_native_error(message: &str) {
+     use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+-    let title: Vec<u16> = "CC-Fix 启动失败\0".encode_utf16().collect();
++    let title: Vec<u16> = "环境特征对齐器 启动失败\0".encode_utf16().collect();
+     let text: Vec<u16> = format!("{message}\0").encode_utf16().collect();
+     unsafe {
+         MessageBoxW(
+@@ -232,7 +232,7 @@ fn show_native_error(message: &str) {
+ 
+ #[cfg(not(windows))]
+ fn show_native_error(message: &str) {
+-    eprintln!("CC-Fix startup failed: {message}");
++    eprintln!("环境特征对齐器 startup failed: {message}");
+ }
+ 
+ fn main() {
+@@ -244,13 +244,13 @@ fn main() {
+             }
+         }))
+         .setup(|app| {
+-            // T21：脱敏滚动诊断日志（%APPDATA%\cc-fix\logs\desktop.log）
++            // T21：脱敏滚动诊断日志（%APPDATA%\envalign\logs\desktop.log）
+             let log_directory = configured_path(
+                 "CC_FIX_DIAGNOSTIC_DIR",
+                 std::env::var_os("APPDATA")
+                     .map(PathBuf::from)
+                     .unwrap_or_else(|| PathBuf::from("."))
+-                    .join("cc-fix")
++                    .join("envalign")
+                     .join("logs"),
+             );
+             let diagnostic_log = DiagnosticLog::new(log_directory);
+@@ -283,7 +283,7 @@ fn main() {
+                 job,
+             });
+             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(ready.url.parse()?))
+-                .title("CC-Fix")
++                .title("环境特征对齐器")
+                 .inner_size(1120.0, 760.0)
+                 .min_inner_size(840.0, 620.0)
+                 .build()?;
+diff --git a/src-tauri/tauri.conf.json b/src-tauri/tauri.conf.json
+index 0b0e85f..fb77f12 100644
+--- a/src-tauri/tauri.conf.json
++++ b/src-tauri/tauri.conf.json
+@@ -1,8 +1,8 @@
+ {
+   "$schema": "https://schema.tauri.app/config/2",
+-  "productName": "CC-Fix",
+-  "version": "0.2.0-rc.1",
+-  "identifier": "com.ccfix.desktop",
++  "productName": "EnvAlign",
++  "version": "0.2.0-rc.2",
++  "identifier": "com.envalign.desktop",
+   "build": {
+     "frontendDist": "../desktop-placeholder"
+   },

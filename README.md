@@ -1,0 +1,63 @@
+# 环境特征对齐器（EnvAlign）
+
+Windows 桌面工具：检查当前的时区、区域格式、语言、浏览器策略和出口 IP 是否与目标地区一致；可以按项目逐项对齐，并在之后还原原来的设置。
+
+> 仅支持 Windows 10/11 x64。这个工具会改 Windows 的用户设置，第一次启动前请阅读界面里的提示并保留备份。请先确认使用它是否符合你要访问的服务的规定；用它掩盖所在地可能违反服务条款。
+
+## 功能
+
+- 15 个内置地区范式：中国、日本、新加坡、英国、6 个美国时区、澳大利亚东部、加拿大东部、德国、法国。
+- “自动”目标地区：按当前出口 IP 的国家和时区精确匹配；不会猜测不认识的地区。
+- 标准、深度和自定义模板：时区、环境变量、浏览器策略、语言列表、区域格式。
+- 修改前自动备份；支持“继续恢复”；还原后复查。
+- 查看差异评分、逐项检测结果，并导出可读的对齐结果报告。
+- “节点体检（外部网站）”：推荐 ipinfo.io、Scamalytics、BrowserLeaks 三个网站，附可复制的 AI 提示词；不抓取网页、不自动上传。
+- 出口 IP 变化提醒：每约 30 秒检查一次出口 IP，变化时询问“切换 / 保持”；不自动改设置。
+- 本地诊断包与问题反馈说明（不自动上传；导出前请自己检查内容）。
+- 只对 Chrome 和 Edge 写入浏览器策略。其他浏览器不在覆盖范围内。
+
+## 下载
+
+请在 GitHub Releases 下载带版本号的安装包，并核对同步发布的 SHA-256。
+
+当前源码快照对应 0.2.0-rc.2 的修改版：安装包 SHA-256 为 `8CBE612905E7ECFAC0790B8E8FF1E18C3C6776E37F5D16E506871E6E64C1C2F9`。
+
+## 源码结构
+
+- `最终打包代码/`：**本版本实际运行的权威源码**（打包后的可读 JS 和 GUI/CSS）。
+  - `core/`：核心逻辑、检测、备份/还原、诊断。
+  - `assets/gui/`：界面。
+  - `installer.iss`：Inno Setup 打包脚本。
+- `上游源码/`：上游 v0.2.0-rc.2（MIT）的源码和改动历史。`含 src-tauri` 启动器源码。
+- `变更/`：上游改动补丁。
+- `BUILDING.md`：从源码到安装包的说明。
+- `PRIVACY.md`：隐私政策。
+- `CODE_SIGNING.md`：代码签名政策。
+
+### 重要说明：上游 TypeScript 未完全同步
+
+上游发布时只有 TypeScript 源码，后来大量的功能修复和界面改动是直接修改最终打包后的 JS 完成的。因此 `上游源码/src` 的 TypeScript **不包含本版本的全部行为**，不能用它单独重建本版本。复核或重建时请以 `最终打包代码/` 为准；详见 `BUILDING.md`。
+
+## 构建
+
+见 [BUILDING.md](BUILDING.md)。需要 Windows、Rust 1.93.0（带 MSVC 工具链）、Node v24.18.1 运行环境、Inno Setup 6.7.4 或更新版本。
+
+## 隐私与联网
+
+见 [PRIVACY.md](PRIVACY.md)。摘要：没有账号、没有遥测、不会上传你的数据；软件打开时每约 30 秒向 ipwho.is 和 ipinfo.io 查询出口 IP，这是这些服务能看到你的 IP 的直接请求。点“节点体检”里的网站会打开默认浏览器；是否把报告发给 AI 完全由你决定。
+
+## Code signing policy
+
+**Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).**
+
+- 角色与人员：见 [CODE_SIGNING.md](CODE_SIGNING.md)
+- 隐私政策：[PRIVACY.md](PRIVACY.md)
+- 所有签名请求由发布批准者逐次手动批准；二进制由 CI 从本仓库源码构建。
+
+## 许可证与来源
+
+MIT License，见 [LICENSE.txt](LICENSE.txt)。本项目基于 CC-Fix v0.2.0-rc.2（MIT，Copyright (c) 2026 cc-fix contributors）修改而来，保留了原版权声明。与 Anthropic 或其他厂商无关联。
+
+## 参与
+
+欢迎 issue 和 pull request。提交前请说明 Windows 版本和复现方法。安全问题请不要公开贴敏感日志，可先联系维护者。
