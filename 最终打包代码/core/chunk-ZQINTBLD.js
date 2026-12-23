@@ -62,8 +62,8 @@ async function readPolicyValues(browser) {
 
 // src/detection/scoring.ts
 function calculateScore(signals) {
-  const totalWeight = signals.reduce((sum, s) => sum + s.weight, 0);
-  const rawScore = signals.reduce((sum, s) => sum + s.contribution, 0);
+  const counted = signals.filter((s) => !s.informational); const totalWeight = counted.reduce((sum, s) => sum + s.weight, 0);
+  const rawScore = counted.reduce((sum, s) => sum + s.contribution, 0);
   if (totalWeight === 0) return 0;
   return Math.min(100, Math.round(rawScore / totalWeight * 100));
 }
@@ -97,7 +97,7 @@ function isPersistFixable(signalId, value) {
 function generateRecommendations(signals, score) {
   const recommendations = [];
   const actionable = signals.filter(
-    (s) => s.risk === "high" || s.risk === "critical" || s.risk === "medium"
+    (s) => !s.informational && (s.risk === "high" || s.risk === "critical" || s.risk === "medium")
   );
   for (const signal of actionable) {
     switch (signal.id) {
@@ -105,7 +105,7 @@ function generateRecommendations(signals, score) {
         recommendations.push("系统时区与目标地区不一致，运行 `envalign persist on` 对齐");
         break;
       case "language":
-        recommendations.push("系统语言设置与目标地区不一致，运行 `envalign persist on` 对齐");
+        recommendations.push("LANG 语言环境变量与目标地区不一致，运行 `envalign persist on` 对齐");
         break;
       case "ip-country":
         recommendations.push(
@@ -228,6 +228,7 @@ function resetSystemState() {
   systemStatePromise = void 0;
 }
 async function computeSystemState() {
+  const locale = await readUserLocale();
   if (process.platform === "win32") {
     const env = { ...process.env };
     delete env.TZ;
@@ -235,26 +236,26 @@ async function computeSystemState() {
       const script = "console.log(JSON.stringify({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, offsetMinutes: -new Date().getTimezoneOffset() }))";
       const { stdout } = await execFileAsync(process.execPath, ["--input-type=module", "-e", script], { env, encoding: "utf8", windowsHide: true, timeout: 1e4 });
       const parsed = JSON.parse(stdout.trim());
-      if (typeof parsed.timezone === "string" && parsed.timezone.length > 0 && Number.isFinite(parsed.offsetMinutes)) return Object.freeze(parsed);
+      if (typeof parsed.timezone === "string" && parsed.timezone.length > 0 && Number.isFinite(parsed.offsetMinutes)) return Object.freeze({ ...parsed, locale });
     } catch (error) {
       console.warn("[system-state] 子进程时区探测失败，回落到进程内 Intl：", error instanceof Error ? error.message : String(error));
     }
   }
-  return Object.freeze({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, offsetMinutes: -(/* @__PURE__ */ new Date()).getTimezoneOffset() });
+  return Object.freeze({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, offsetMinutes: -(/* @__PURE__ */ new Date()).getTimezoneOffset(), locale });
 }
 
 // src/detection/plugins/timezone.ts
 var timezonePlugin = {
   id: "timezone",
   label: "系统时区",
-  weight: 25,
+  weight: 20,
   run: async (context) => {
     const timezone = (await systemState()).timezone;
     const isTarget2 = timezone === context.targetTimezone;
     let score = 0;
     let risk = "low";
     if (!isTarget2) {
-      score = 0.5;
+      score = 1;
       risk = "medium";
     }
     return {
@@ -262,8 +263,8 @@ var timezonePlugin = {
       label: "系统时区",
       value: timezone,
       score,
-      weight: 25,
-      contribution: Math.round(score * 25),
+      weight: 20,
+      contribution: Math.round(score * 20),
       source: "system",
       risk
     };
@@ -273,24 +274,25 @@ var timezonePlugin = {
 // src/detection/plugins/language.ts
 var languagePlugin = {
   id: "language",
-  label: "系统语言",
-  weight: 20,
+  label: "语言环境变量",
+  weight: 8,
   run: async (context) => {
-    const lang = await readUserEnvVar("LANG") || await readUserEnvVar("LC_ALL") || process.env.LANG || process.env.LANGUAGE || process.env.LC_ALL || "unknown";
+    const [userLang, userLcAll] = await Promise.all([readUserEnvVar("LANG"), readUserEnvVar("LC_ALL")]);
+    const lang = userLang || userLcAll || process.env.LANG || process.env.LANGUAGE || process.env.LC_ALL || "unknown";
     const isTarget2 = lang.includes(context.targetLang.split(".")[0] ?? "");
     let score = 0;
     let risk = "low";
     if (!isTarget2) {
-      score = 0.5;
+      score = 1;
       risk = "medium";
     }
     return {
       id: "language",
-      label: "系统语言",
+      label: "语言环境变量",
       value: lang,
       score,
-      weight: 20,
-      contribution: Math.round(score * 20),
+      weight: 8,
+      contribution: Math.round(score * 8),
       source: "system",
       risk
     };
@@ -301,14 +303,14 @@ var languagePlugin = {
 var localePlugin = {
   id: "locale",
   label: "Intl Locale",
-  weight: 6,
+  weight: 12,
   run: async (context) => {
-    const locale = await readUserLocale() || Intl.DateTimeFormat().resolvedOptions().locale;
+    const locale = (await systemState()).locale || Intl.DateTimeFormat().resolvedOptions().locale;
     const isTarget2 = locale.includes(context.targetLang.split("_")[0] ?? "");
     let score = 0;
     let risk = "low";
     if (!isTarget2) {
-      score = 0.5;
+      score = 1;
       risk = "medium";
     }
     return {
@@ -316,8 +318,8 @@ var localePlugin = {
       label: "Intl Locale",
       value: locale,
       score,
-      weight: 6,
-      contribution: Math.round(score * 6),
+      weight: 12,
+      contribution: Math.round(score * 12),
       source: "system",
       risk
     };
@@ -329,10 +331,10 @@ function createConsistencyPlugin(ipIntel) {
   return {
     id: "consistency",
     label: "信号一致性",
-    weight: 15,
+    weight: 20,
     run: async (context) => {
       const timezone = (await systemState()).timezone;
-      const locale = await readUserLocale() ?? Intl.DateTimeFormat().resolvedOptions().locale;
+      const locale = (await systemState()).locale ?? Intl.DateTimeFormat().resolvedOptions().locale;
       const ipCountry = ipIntel?.country?.toUpperCase();
       const signals = [];
       let inconsistencies = 0;
@@ -364,8 +366,8 @@ function createConsistencyPlugin(ipIntel) {
         label: "信号一致性",
         value: inconsistencies > 0 ? signals.join("; ") : "一致",
         score,
-        weight: 15,
-        contribution: Math.round(score * 15),
+        weight: 20,
+        contribution: Math.round(score * 20),
         source: "combined",
         risk
       };
@@ -425,7 +427,7 @@ function createDnsPlugin(lookup = defaultLookup, timeoutMs = DNS_LOOKUP_TIMEOUT_
   return {
     id: "dns",
     label: "DNS 配置",
-    weight: 8,
+    weight: 4,
     run: async (_context) => {
       try {
         const ip = await lookupWithTimeout("api.anthropic.com", lookup, timeoutMs);
@@ -435,7 +437,7 @@ function createDnsPlugin(lookup = defaultLookup, timeoutMs = DNS_LOOKUP_TIMEOUT_
             label: "DNS 配置",
             value: `api.anthropic.com → ${ip}（Clash fake-ip，代理已接管）`,
             score: 0,
-            weight: 8,
+            weight: 4,
             contribution: 0,
             source: "network",
             risk: "low"
@@ -447,8 +449,8 @@ function createDnsPlugin(lookup = defaultLookup, timeoutMs = DNS_LOOKUP_TIMEOUT_
             label: "DNS 配置",
             value: `api.anthropic.com → ${ip}（疑似污染/假地址）`,
             score: 0.75,
-            weight: 8,
-            contribution: 6,
+            weight: 4,
+            contribution: 3,
             source: "network",
             risk: "medium"
           };
@@ -459,7 +461,7 @@ function createDnsPlugin(lookup = defaultLookup, timeoutMs = DNS_LOOKUP_TIMEOUT_
             label: "DNS 配置",
             value: `api.anthropic.com → ${ip}（Cloudflare CDN）`,
             score: 0,
-            weight: 8,
+            weight: 4,
             contribution: 0,
             source: "network",
             risk: "low"
@@ -474,7 +476,7 @@ function createDnsPlugin(lookup = defaultLookup, timeoutMs = DNS_LOOKUP_TIMEOUT_
             label: "DNS 配置",
             value: `api.anthropic.com → ${ip} (无法查询地理位置)`,
             score: 0,
-            weight: 8,
+            weight: 4,
             contribution: 0,
             source: "network",
             risk: "low",
@@ -488,7 +490,7 @@ function createDnsPlugin(lookup = defaultLookup, timeoutMs = DNS_LOOKUP_TIMEOUT_
             label: "DNS 配置",
             value: `api.anthropic.com → ${ip} (无法查询地理位置)`,
             score: 0,
-            weight: 8,
+            weight: 4,
             contribution: 0,
             source: "network",
             risk: "low",
@@ -502,7 +504,7 @@ function createDnsPlugin(lookup = defaultLookup, timeoutMs = DNS_LOOKUP_TIMEOUT_
             label: "DNS 配置",
             value: `api.anthropic.com → ${ip}（Cloudflare CDN）`,
             score: 0,
-            weight: 8,
+            weight: 4,
             contribution: 0,
             source: "network",
             risk: "low"
@@ -513,7 +515,7 @@ function createDnsPlugin(lookup = defaultLookup, timeoutMs = DNS_LOOKUP_TIMEOUT_
           label: "DNS 配置",
           value: `api.anthropic.com → ${ip} (${geoData.country ?? geoData.country_code ?? "未知"})`,
           score: 0,
-          weight: 8,
+          weight: 4,
           contribution: 0,
           source: "network",
           risk: "low"
@@ -524,7 +526,7 @@ function createDnsPlugin(lookup = defaultLookup, timeoutMs = DNS_LOOKUP_TIMEOUT_
           label: "DNS 配置",
           value: "DNS 解析失败（可能网络不可达）",
           score: 0,
-          weight: 8,
+          weight: 4,
           contribution: 0,
           source: "network",
           risk: "low",
@@ -606,7 +608,7 @@ async function detectChineseFonts() {
 var fontsPlugin = {
   id: "fonts",
   label: "系统字体",
-  weight: 10,
+  weight: 0,
   run: async (_context) => {
     const chineseFonts = await detectChineseFonts();
     const hasChineseFonts = chineseFonts.length > 0;
@@ -615,7 +617,7 @@ var fontsPlugin = {
       label: "系统字体",
       value: hasChineseFonts ? `发现 ${chineseFonts.length} 个中文字体 (${chineseFonts.slice(0, 3).join(", ")}${chineseFonts.length > 3 ? "..." : ""})；系统内置字体不计偏差` : "未发现中文字体",
       score: 0,
-      weight: 10,
+      weight: 0,
       contribution: 0,
       source: "system",
       risk: "low",
@@ -705,7 +707,7 @@ function displayBaseUrl(value) {
 var baseUrlPlugin = {
   id: "base-url",
   label: "BASE_URL 域名",
-  weight: 8,
+  weight: 3,
   run: async (_context) => {
     const baseUrl = process.env.ANTHROPIC_BASE_URL;
     if (!baseUrl) {
@@ -714,7 +716,7 @@ var baseUrlPlugin = {
         label: "BASE_URL 域名",
         value: "(未设置)",
         score: 0,
-        weight: 8,
+        weight: 3,
         contribution: 0,
         source: "system",
         risk: "low"
@@ -726,8 +728,8 @@ var baseUrlPlugin = {
       label: "BASE_URL 域名",
       value: displayBaseUrl(baseUrl),
       score: isSensitive ? 1 : 0,
-      weight: 8,
-      contribution: isSensitive ? 8 : 0,
+      weight: 3,
+      contribution: isSensitive ? 3 : 0,
       source: "system",
       risk: isSensitive ? "high" : "low"
     };
@@ -739,7 +741,7 @@ var PROXY_ENV_KEYS = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "h
 var proxyPlugin = {
   id: "proxy-env",
   label: "代理环境",
-  weight: 6,
+  weight: 0,
   run: async (_context) => {
     const setKeys = [];
     for (const key of PROXY_ENV_KEYS) {
@@ -753,7 +755,7 @@ var proxyPlugin = {
       label: "代理环境",
       value: hasProxy ? `已配置 (${setKeys.join(", ")})` : "未配置代理环境变量",
       score: 0,
-      weight: 6,
+      weight: 0,
       contribution: 0,
       source: "system",
       risk: "low",
@@ -763,91 +765,26 @@ var proxyPlugin = {
 };
 
 // src/detection/plugins/win-region.ts
-import { execFile as execFile3 } from "child_process";
-function queryRegValue(keyPath, valueName) {
-  return new Promise((resolve) => {
-    execFile3(
-      "reg",
-      ["query", keyPath, "/v", valueName],
-      { encoding: "utf-8", timeout: 3e3, windowsHide: true },
-      (error, stdout) => {
-        if (error) {
-          resolve(null);
-          return;
-        }
-        resolve(stdout);
-      }
-    );
-  });
-}
-async function getWindowsLocaleName() {
-  const output = await queryRegValue("HKCU\\Control Panel\\International", "LocaleName");
-  if (output === null) return null;
-  const match = output.match(/LocaleName\s+REG_SZ\s+(\S+)/);
-  return match?.[1] ?? null;
-}
 var winRegionPlugin = {
   id: "win-region",
   label: "Windows 区域格式",
-  weight: 4,
-  run: async (context) => {
-    const localeName = await getWindowsLocaleName();
-    if (!localeName) {
-      return {
-        id: "win-region",
-        label: "Windows 区域格式",
-        value: "(无法读取)",
-        score: 0,
-        weight: 4,
-        contribution: 0,
-        source: "system",
-        risk: "low",
-            unread: true
-      };
-    }
-    const expectedLocale = (context.targetLang.split(".")[0] ?? "").replace("_", "-").toLowerCase();
-    const isTarget = localeName.toLowerCase() === expectedLocale;
-    let risk;
-    let score;
-    if (isTarget) {
-      risk = "low";
-      score = 0;
-    } else {
-      risk = "medium";
-      score = 0.5;
-    }
+  weight: 0,
+  run: async () => {
+    const localeName = (await systemState()).locale;
     return {
       id: "win-region",
       label: "Windows 区域格式",
-      value: localeName,
-      score,
-      weight: 4,
-      contribution: score * 4,
+      value: localeName ?? "(无法读取)",
+      score: 0,
+      weight: 0,
+      contribution: 0,
       source: "system",
-      risk
+      risk: "low",
+      informational: true,
+      ...(localeName ? {} : { unread: true })
     };
   }
-};
-
-// src/detection/plugins/utc-offset.ts
-var EXPECTED_OFFSETS = {
-  "America/New_York": -300,
-  "America/Los_Angeles": -480,
-  "America/Chicago": -360,
-  "America/Denver": -420,
-  "America/Phoenix": -420,
-  "America/Anchorage": -540,
-  "Pacific/Honolulu": -600,
-  "America/Toronto": -300,
-  "Europe/London": 0,
-  "Europe/Berlin": 60,
-  "Europe/Paris": 60,
-  "Asia/Tokyo": 540,
-  "Asia/Singapore": 480,
-  "Asia/Hong_Kong": 480,
-  "Asia/Shanghai": 480,
-  "Australia/Sydney": 600
-};
+};// src/detection/plugins/utc-offset.ts
 function formatUtcOffset(offsetMinutes) {
   const sign = offsetMinutes < 0 ? "-" : "+";
   const abs = Math.abs(offsetMinutes);
@@ -858,38 +795,22 @@ function formatUtcOffset(offsetMinutes) {
 var utcOffsetPlugin = {
   id: "utc-offset",
   label: "UTC 偏移",
-  weight: 4,
-  run: async (context) => {
+  weight: 0,
+  run: async () => {
     const actualOffset = (await systemState()).offsetMinutes;
-    const expectedOffset = EXPECTED_OFFSETS[context.targetTimezone];
-    const offsetStr = formatUtcOffset(actualOffset);
-    if (expectedOffset === void 0) {
-      return {
-        id: "utc-offset",
-        label: "UTC 偏移",
-        value: offsetStr,
-        score: 0,
-        weight: 4,
-        contribution: 0,
-        source: "system",
-        risk: "low"
-      };
-    }
-    const diff = Math.abs(actualOffset - expectedOffset);
-    const isMatch = diff <= 60;
     return {
       id: "utc-offset",
       label: "UTC 偏移",
-      value: offsetStr,
-      score: isMatch ? 0 : 1,
-      weight: 4,
-      contribution: isMatch ? 0 : 4,
+      value: formatUtcOffset(actualOffset),
+      score: 0,
+      weight: 0,
+      contribution: 0,
       source: "system",
-      risk: isMatch ? "low" : "medium"
+      risk: "low",
+      informational: true
     };
   }
 };
-
 // src/detection/plugins/browser-policy.ts
 var SLOT_LABELS = {
   [BROWSER_POLICY_VALUE_NAMES.acceptLanguage]: "AcceptLanguage",
@@ -900,7 +821,7 @@ var MANAGED_BROWSERS = ["chrome", "edge"];
 var browserPolicyPlugin = {
   id: "browser-policy",
   label: "浏览器策略",
-  weight: 5,
+  weight: 18,
   run: async (context) => {
     const targets = desiredBrowserPolicies(context.targetLang);
     const entries = await Promise.all(
@@ -923,8 +844,8 @@ var browserPolicyPlugin = {
       label: "浏览器策略",
       value: badSlots.length === 0 ? `已就位（${total}/${total} 槽位规范）` : `${badSlots.length}/${total} 槽位异常：${badSlots.join("；")}`,
       score,
-      weight: 5,
-      contribution: Math.round(score * 5),
+      weight: 18,
+      contribution: Math.round(score * 18),
       source: "system",
       risk
     };
@@ -938,8 +859,8 @@ function datacenterSignal(ipIntel) {
     label: "数据中心 IP",
     value: ipIntel.asn + " (" + (ipIntel.org || "未知") + ")",
     score: 1,
-    weight: 13,
-    contribution: 13,
+    weight: 25,
+    contribution: 25,
     source: "network",
     risk: "high"
   };
@@ -950,8 +871,8 @@ function multiSourceSignal(ipIntel) {
     label: "多源不一致",
     value: ipIntel.sourceCount + " 个情报源结果不一致",
     score: 1,
-    weight: 15,
-    contribution: 15,
+    weight: 25,
+    contribution: 25,
     source: "network",
     risk: "high"
   };
@@ -960,10 +881,10 @@ function createIpIntelligencePlugins(ipIntel) {
   if (ipIntel === null) return [];
   const plugins = [];
   if (ipIntel.ipType === "datacenter") {
-    plugins.push({ id: "ip-datacenter", label: "数据中心 IP", weight: 13, run: async () => datacenterSignal(ipIntel) });
+    plugins.push({ id: "ip-datacenter", label: "数据中心 IP", weight: 25, run: async () => datacenterSignal(ipIntel) });
   }
   if (!ipIntel.multiSourceConsistent) {
-    plugins.push({ id: "ip-multi-source", label: "多源不一致", weight: 15, run: async () => multiSourceSignal(ipIntel) });
+    plugins.push({ id: "ip-multi-source", label: "多源不一致", weight: 25, run: async () => multiSourceSignal(ipIntel) });
   }
   return plugins;
 }

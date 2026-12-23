@@ -439,7 +439,7 @@ function showSummary(event) {
   }
   dispatchUi({ type: "fix-complete" });
 
-  // 不自动复测：检测要联网，只在用户点“重新检测”时做。
+  // 切换完成后的自动复测由 handleEvent 的 summary 分支发起。
   loadStatus({ keepHint: true });
   dispatchUi({ type: "fix-synced" });
   const nodeCta = document.getElementById("nodeCheckSuccess");
@@ -625,7 +625,15 @@ function handleEvent(event) {
   }
   else if (event.type === "step-ok") { updateStep(event.stepId, "ok", event.rollback); }
   else if (event.type === "step-fail") { updateStep(event.stepId, "fail", event.rollback, event.error); }
-  else if (event.type === "summary") { const action = uiState.lastFixAction; finishProgress(event); showSummary(event); if (action === "off" || action === "recover") remindUnfinished(action); loadHistory(); }
+  else if (event.type === "summary") {
+    const action = uiState.lastFixAction;
+    finishProgress(event);
+    showSummary(event);
+    if (action === "off" || action === "recover") remindUnfinished(action);
+    loadHistory();
+    // 切换成功（包括部分降级的成功）后自动重新检测；失败/回滚不用测。
+    if (event.fail === 0 && !event.fatal && !event.rolledBack) scheduleAutoCheck();
+  }
   else if (event.type === "catalog") { applySignalCatalog(event.signals); }
   else if (event.type === "browser-hint") { dispatchUi({ type: "browser-hint", running: event.running }); }
   else if (event.type === "recheck") { showScoreDelta(event.before, event.after); }
@@ -1063,7 +1071,7 @@ const GUIDE = [
   { target: "#templateList", title: "选模板", text: ["模板决定改哪些项目，点一下就选中。", "“标准”只改时区、环境变量和浏览器。“深度”还会改语言和区域格式，期间可能打不了中文。"] },
   { target: ".template-tools", title: "做自己的模板", text: ["选一个差不多的，点“以它为蓝本新建”，起名字，改勾选。", "常用的“设为默认”，以后打开就已选好。上移、下移调顺序。"] },
   { target: "#btnPreview", title: "先看看会改什么", text: ["列出每一项现在是什么、会改成什么。只看不改。"] },
-  { target: "#btnOn", title: "启动", text: ["点了才真的改。第一次要确认备份。改完重启浏览器才生效。", "进度条做完一步填一截，下面写着正在做什么。卡住了会提醒你怎么办。", "做完就能关窗口，设置一直有效，直到点“还原日常配置”。", "正在改时不要关；万一关了，再打开点“继续恢复”。"] },
+  { target: "#btnOn", title: "启动", text: ["点了才真的改。第一次要确认备份。改完重启浏览器才生效。", "进度条做完一步填一截，下面写着正在做什么。卡住了会提醒你怎么办。", "做完就能关窗口，设置一直有效，直到点“还原日常配置”。", "做完会自动重新检测一次，不用再手动点“重新检测”。", "正在改时不要关；万一关了，再打开点“继续恢复”。"] },
   { target: "#btnOff", title: "还原", text: ["不用了就点这里，改过的都恢复原样。卸载前也先点它。", "做完会自动查一遍。万一有没还原好的，会弹窗告诉你是哪几项、怎么办。", "以前做过什么，看最下面的“最近操作”。"] },
   { target: "#remindRow", title: "提醒还原：开或关", text: ["绿色是开着。没还原就退出、开满 3 天还没还原、还原后还有没还原好的，都会弹窗提醒你。", "不想看就点一下，变灰就是关了，想开再点一下。提醒的弹窗里勾“以后不再提醒”，也是关掉它。"] },
   { target: "#btnRefresh", title: "检测", text: ["“重新检测”看各项设置和出口 IP 是否一致，会联网，不改设置，结果在按钮下面。", "“对齐结果报告”能把结果下载成文件。"] },
@@ -1498,6 +1506,12 @@ function refresh() {
   document.getElementById("staleNote")?.remove();
   startCheck();
 }
+let autoCheckTimer = 0;
+/** 切换成功后，等 summary 这一轮渲染结束再自动检测，避免仍处于 fix 锁里。 */
+function scheduleAutoCheck() {
+  clearTimeout(autoCheckTimer);
+  autoCheckTimer = setTimeout(() => { autoCheckTimer = 0; refresh(); }, 0);
+}
 
 // ── 原有渲染逻辑 ──
 const REGION_LABELS = {
@@ -1606,12 +1620,13 @@ function buildDetectResultHtml(data) {
   if (!data) return `<div class="score-card"><div class="score-label">还没有检测。点“重新检测”才会联网检测。</div></div>`;
   const { score, riskLevel, signals, ipIntelligence: ip } = data;
   const sorted = [...signals].sort((a, b) => b.contribution - a.contribution);
-  const highCount = signals.filter(s => s.risk === "high" || s.risk === "critical").length;
+  const highCount = signals.filter(s => !s.informational && (s.risk === "high" || s.risk === "critical")).length;
 
   let html = `
     <div class="score-card">
       <div class="score-value ${scoreClass(score)}">${score}<span class="score-max">/100</span></div>
       <div class="score-label">偏差评分 · ${overallLabel(score, riskLevel)}${highCount > 0 ? ` · ${highCount} 项明显或严重偏差` : ""}</div>
+    <div class="score-label">本地信号的加权提示，不是网站通过率；0 分才表示没有发现偏差。</div>
     </div>`;
 
   if (ip) {
