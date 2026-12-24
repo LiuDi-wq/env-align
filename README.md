@@ -1,10 +1,30 @@
 # 环境特征对齐器（EnvAlign）
 
-[English](README.en.md) · [更新记录](CHANGELOG.md)
+[English](README.en.md) · [更新记录](CHANGELOG.md) · [评分说明](SCORING.md)
 
-Windows 桌面工具：检查当前的时区、区域格式、语言、浏览器策略和出口 IP 是否与目标地区一致；可以按项目逐项对齐，并在之后还原原来的设置。
+**把 Windows 的“地区环境”说清楚、改对齐、还能还原。** EnvAlign 检查时区、语言、区域格式、浏览器策略和出口 IP 是否与目标地区一致；按需逐项对齐，之后可以还原原来的设置。
 
-> 仅支持 Windows 10/11 x64。这个工具会改 Windows 的用户设置，第一次启动前请阅读界面里的提示并保留备份。请先确认使用它是否符合你要访问的服务的规定；用它掩盖所在地可能违反服务条款。
+<p align="center">
+  <img src="docs/screenshots/main-wide-light-dark.png" alt="EnvAlign 主界面：亮色与暗色主题" width="1000">
+</p>
+<p align="center"><sub>界面预览（样图）：亮色 / 暗色主题。</sub></p>
+
+它不是 VPN：不提供、不切换也不修改代理或出口 IP；只检查和调整 Windows 里的环境特征。仅支持 Windows 10/11 x64。
+
+> **先看这里**：这个工具会修改 Windows 的用户设置。第一次启动前请阅读界面里的提示并保留备份。请先确认使用它是否符合你要访问的服务的规定；用它掩盖所在地可能违反服务条款。
+
+## 三件事
+
+- **检查**：对照 15 个内置地区范式，逐项显示时区、语言、区域格式、浏览器策略和出口 IP 的匹配情况，给出偏差分（不是网站通过率）。
+- **对齐**：按标准 / 深度 / 自定义模板选择要改的项目；改前自动备份，浏览器策略只对 Chrome、Edge 生效。
+- **还原**：一键“还原日常配置”；支持继续恢复、复查，以及导出一份可读的对齐结果报告。
+
+## 界面
+
+<p align="center">
+  <img src="docs/screenshots/full-page-light-dark.png" alt="EnvAlign 完整界面：亮色与暗色主题" width="780">
+</p>
+<p align="center"><sub>完整界面预览（样图）：上方亮色，下方暗色。实际界面文字以当前版本为准。</sub></p>
 
 ## 功能
 

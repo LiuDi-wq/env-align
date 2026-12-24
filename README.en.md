@@ -1,10 +1,30 @@
 # EnvAlign (环境特征对齐器)
 
-[中文说明](README.md) · [Changelog](CHANGELOG.md)
+[中文说明](README.md) · [Changelog](CHANGELOG.md) · [Scoring notes](SCORING.md)
 
-A Windows desktop utility that checks whether the current time zone, regional format, language, browser policy, and egress IP match a target region. It can apply selected settings and restore the original settings later.
+**Make Windows' regional environment clear, aligned, and reversible.** EnvAlign checks whether the time zone, language, regional format, browser policies, and egress IP match a target region. Apply only the items you choose, then restore your original settings later.
 
-> Windows 10/11 x64 only. This tool changes Windows user settings. Read the preview warnings before the first launch and keep the backup. Check whether using it complies with the services you access; using it to hide your location may violate their terms.
+<p align="center">
+  <img src="docs/screenshots/main-wide-light-dark.png" alt="EnvAlign main window: light and dark themes" width="1000">
+</p>
+<p align="center"><sub>Interface preview (mockup): light and dark themes.</sub></p>
+
+It is **not a VPN**: it does not provide, switch, or change proxies or your egress IP; it only inspects and adjusts Windows environment features. Windows 10/11 x64 only.
+
+> **Read first**: this tool changes Windows user settings. Read the warnings in the app before the first launch and keep a backup. Check whether using it complies with the services you access; using it to hide your location may violate their terms.
+
+## What it does
+
+- **Check** — compare against 15 built-in regional profiles and see how the time zone, language, regional format, browser policies, and egress IP match, with a deviation score (not a website pass rate).
+- **Align** — choose a Standard, Deep, or custom template. Settings are backed up before changes; browser policies apply to Chrome and Edge only.
+- **Restore** — restore your normal configuration, resume an interrupted recovery, verify the result, and export a readable alignment report.
+
+## Interface
+
+<p align="center">
+  <img src="docs/screenshots/full-page-light-dark.png" alt="EnvAlign full interface: light and dark themes" width="780">
+</p>
+<p align="center"><sub>Full interface preview (mockup): light at the top, dark below. Actual text follows the current release.</sub></p>
 
 ## Features
 
