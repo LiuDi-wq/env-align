@@ -499,11 +499,11 @@ const REPAIR_AFTER: u32 = 10;
 const NO_WINDOW: u32 = 0x0800_0000;
 const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
 
-/// 用默认浏览器打开。要脱离进程组，否则关掉软件时会把用户的浏览器一起关掉。
+/// 用默认浏览器打开。通过普通权限的 explorer.exe 去开，别把本程序的管理员
+/// token 传给浏览器（rundll32 会继承）；也要脱离进程组，否则关软件时可能带走浏览器。
 fn open_in_browser(url: &str) -> Result<(), String> {
     let run = |flags: u32| {
-        Command::new("rundll32.exe")
-            .arg("url.dll,FileProtocolHandler")
+        Command::new("explorer.exe")
             .arg(url)
             .creation_flags(flags)
             .status()

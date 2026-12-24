@@ -47,7 +47,7 @@ It is **not a VPN**: it does not provide, switch, or change proxies or your egre
 
 Download the versioned installer from GitHub Releases and compare its SHA-256 with the checksum in the release notes.
 
-This source snapshot corresponds to a modified 0.2.0-rc.2 (Security Revision 9 supplementary update): the installer SHA-256 is `878EC2CE2D20B870DE3F7EDA4496B70010FBDFDD81A54179D146F253C8472405`. That build is signed with a **local self-signed certificate**. It is not publicly trusted; use the official SignPath-signed release when available.
+This source snapshot corresponds to a modified 0.2.0-rc.2 (Security Revision 9 supplementary update): the installer SHA-256 is `8161C9ED01CF1846A9EA7820067B05614DF2B04112977DF45D63CDED4F968547`. That build is signed with a **local self-signed certificate**. It is not publicly trusted; use the official SignPath-signed release when available.
 
 ## Repository layout
 
@@ -71,7 +71,7 @@ See [BUILDING.md](BUILDING.md). It requires Windows, Rust 1.93.0 with the MSVC t
 
 ## Privacy and networking
 
-See [PRIVACY.md](PRIVACY.md). In short: no accounts, no telemetry, no uploads to the maintainer. While the app is open it queries ipwho.is and ipinfo.io about every 30 seconds to learn the egress IP; those services can see your IP. Clicking a site in the node check opens it in your default browser. Sending a report to an AI service is entirely your choice.
+See [PRIVACY.md](PRIVACY.md). In short: no accounts, no telemetry, no uploads to the maintainer. **Opening the app runs a detection automatically**: it does a system DNS lookup for api.anthropic.com and queries ipwho.is and ipinfo.io for the egress IP; while the app is open it also checks the egress IP about every 30 seconds. Those services can see your IP / DNS query. Clicking a site in the node check opens it in your default browser. Sending a report to an AI service is entirely your choice.
 
 ## Code signing policy
 

@@ -6,6 +6,11 @@
 
 ### 中文
 
+- **自动检测不滚动，用户操作优先**：自动检测（打开软件、启动/还原成功后）的结果出来不再自动滚到下方，状态条、地区、模板保持可见；只有用户点“重新检测”（含托盘菜单）才滚到结果。自动检测还没完成时点“启动 / 还原日常配置 / 继续恢复”会立即接管，不再被“正在检测”挡回；旧检测的晚到结果会被丢弃，操作成功后仍自动重新检测。
+- **修复慢机还原后区域格式回弹**：开启后 20 秒在后台补记一次 `applied-culture`（只在同一快照仍生效时）。慢机 Windows 晚到的区域格式写入不会再被还原逻辑误认成“你中途改的”，也不拖慢当前操作。
+- **多语言还原保留每语言拼写检查**：`Get-WinUserLanguageList` 合并读回时，`Spellchecking` 改为从 `HKCU\Software\Microsoft\Spelling\Spellers\Disabled\<languageTag>` 读取（1=关、0=开），不再把第一门语言的开关套到所有语言上。
+- **其它修正**：托盘首次提示的已读标记写进 `list.json` 的 `trayTipSeen`（换 WebView2 数据目录也不会重复弹）；隐私说明补上“打开软件会自动检测一次（查询 IP 与 DNS）”；节点体检和“用浏览器打开”改由普通权限的 `explorer.exe` 打开，避免浏览器继承管理员权限；`BUILDING.md` 补上嵌入管理员 manifest 和签名两步，并加入 `EnvAlign-admin.manifest`。
+
 - **节点体检新增 IP 质量提醒**：面板顶部明确说明，网站一般先看 IP 的区域、网络类型和信誉，再看时区、语言等环境特征；IP 不行，环境特征对得再齐也不保证有用；“好 IP”没有统一标准，要看用途，不能只凭一家分数下“干净/安全”的结论。
 - **四份提示词统一增加前提**：复制 ipinfo.io、Scamalytics、BrowserLeaks 或合并提示词时，开头都会要求 AI 按用途分析：是否匹配地区、是否普通宽带或移动网络、有没有机房/代理 VPN/Tor/黑名单标记、风险分与共享和历史记录、IPv4/IPv6/DNS 是否一致、稳不稳定；缺数据就写“没查到”，分清报告事实和推断。
 - **反馈弹窗增加 GitHub Issues 引导**：说明本页表单不会自动上传；给出 `github.com/LiuDi-wq/env-align/issues` → New issue 的步骤；写明 GitHub 是公开的、先搜重、附 Windows 和软件版本、隐私与未检查诊断包的提醒。可展开看 5 条步骤，并新增「复制问 AI 的话」「复制 Issues 地址」按钮。
@@ -24,9 +29,14 @@
 - **最小化到托盘**：点窗口的最小化按钮会把窗口缩到右下角托盘（不管“点 ×”的设置如何）；托盘图标左键点击恢复原来的窗口（显示、取消最小化并聚焦），右键菜单有“现在：状态 / 启动（用默认模板）/ 还原日常配置 / 重新检测 / 打开窗口 / 完全关闭”。已实测最小化→隐藏、左键→恢复、右键→菜单，以及菜单“重新检测”和“打开窗口”可用。
 - **让“最小化到托盘”变得容易发现**：状态栏后台开关旁常驻提示“最小化 → 右下角托盘 · 左键图标恢复”，升级后首次打开还会出现一次绿色小提示（点最小化或双击底部任务栏图标都会到托盘；左键蓝盾图标恢复）。“还没有还原”的关窗确认弹窗新增“留在后台（缩到托盘）”选项，并说明设置照常有效，不用先去翻开关。
 - **签名状态不变**：预览安装包仍是本地自签证书（`EnvAlign Local Code Signing`），不是公共受信任签名；SignPath Foundation 的免费代码签名申请已提交，正在等待结果。
-- 安装包：`EnvAlign-Setup-v0.2.0-rc.2-env9.exe`，SHA-256：`878EC2CE2D20B870DE3F7EDA4496B70010FBDFDD81A54179D146F253C8472405`
+- 安装包：`EnvAlign-Setup-v0.2.0-rc.2-env9.exe`，SHA-256：`8161C9ED01CF1846A9EA7820067B05614DF2B04112977DF45D63CDED4F968547`
 
 ### English
+
+- **Automatic detection no longer scrolls; user actions go first**: automatic detection (on app open, and after a successful start/restore/recover) still updates the results, but no longer scrolls the page away from the status bar, target region and templates. Only an explicit “Check again” (button or tray menu) scrolls to the result. Clicking Start / Restore / Recover while an automatic check is still running now takes over immediately instead of being refused with “checking”; late results from the old check are discarded, and the normal automatic recheck still runs after a successful operation.
+- **Fixed culture format reverting on slow PCs**: 20 seconds after a successful start, the app re-records `applied-culture` in the background (only if the same snapshot is still active). A late Windows culture write is no longer mistaken for “you changed it mid-way”, and the operation is not slowed down.
+- **Per-language spellchecking survives restore**: when `Get-WinUserLanguageList` returns a merged tag, `Spellchecking` is now read from `HKCU\Software\Microsoft\Spelling\Spellers\Disabled\<languageTag>` (1 = off, 0 = on) instead of copying the first language's switch to every language.
+- **Other fixes**: the one-time tray hint's seen flag is persisted as `trayTipSeen` in `list.json` (so a different WebView2 data folder does not show it again); the privacy notes now state that opening the app runs an automatic detection (IP and DNS queries); the node check and “Open in browser” now use the non-elevated `explorer.exe` so the browser does not inherit administrator rights; `BUILDING.md` now includes the administrator-manifest embedding and signing steps, plus `EnvAlign-admin.manifest`.
 
 The version number is still **Security Revision 9**. These are the supplementary updates for this build.
 
@@ -48,4 +58,4 @@ The version number is still **Security Revision 9**. These are the supplementary
 - **Minimize to tray**: clicking the window's minimize button now hides the window to the notification-area tray (regardless of the close-button setting). Left-clicking the tray icon restores the window (show, unminimize, focus). Its right-click menu has “current state / Start (default template) / Restore daily settings / Check again / Open window / Quit completely”. Tested with real mouse input: minimize hides to tray, left-click restores, right-click opens the menu, and the Check again / Open window items work.
 - **Make “minimize to tray” discoverable**: a persistent hint beside the background switch says “Minimize → tray at bottom right · left-click the icon to restore”; the first launch after upgrading also shows a one-time green toast (minimize or double-click the taskbar icon to go to tray; left-click the blue shield to restore). The “not restored yet” close dialog now has a “Stay in background (minimize to tray)” choice and explains settings stay active, without hunting for the switch.
 - **Signing status unchanged**: the preview installer is still signed with a local self-signed certificate (`EnvAlign Local Code Signing`), not a publicly trusted signature. The grant application to SignPath Foundation has been submitted and is pending.
-- Installer: `EnvAlign-Setup-v0.2.0-rc.2-env9.exe`, SHA-256: `878EC2CE2D20B870DE3F7EDA4496B70010FBDFDD81A54179D146F253C8472405`
+- Installer: `EnvAlign-Setup-v0.2.0-rc.2-env9.exe`, SHA-256: `8161C9ED01CF1846A9EA7820067B05614DF2B04112977DF45D63CDED4F968547`

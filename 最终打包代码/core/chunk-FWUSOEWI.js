@@ -3213,7 +3213,7 @@ function createNativeLocaleRegistry(runner) {
     removeLocale: () => removeRegistryValue(runner, localePath, "LocaleName"),
     readLanguages: () => runPowerShellJson(
       runner,
-      "$ErrorActionPreference='Stop';$items=foreach($item in Get-WinUserLanguageList){[pscustomobject]@{languageTag=[string]$item.LanguageTag;inputMethodTips=[string[]]@($item.InputMethodTips);spellchecking=[bool]$item.Spellchecking;handwriting=[bool]$item.Handwriting}};$override=$null;try{$current=Get-WinDefaultInputMethodOverride;if($null -ne $current -and -not [string]::IsNullOrEmpty([string]$current.InputMethodTip)){$override=[string]$current.InputMethodTip}}catch{};$raw=@(Get-WinUserLanguageList);$profileKey='HKCU:\\Control Panel\\International\\User Profile';$langs=@((Get-Item -LiteralPath $profileKey).GetValue('Languages'));if($raw.Count -eq 1 -and ([string]$raw[0].LanguageTag).Contains(' ') -and $langs.Count -gt 1){$items=@(foreach($tag in $langs){$sk=Get-Item -LiteralPath (Join-Path $profileKey $tag);$tips=@($sk.GetValueNames() | Where-Object {$_ -ne 'CachedLanguageName'} | Sort-Object { [int]$sk.GetValue($_) } | ForEach-Object { [string]$_ });[pscustomobject]@{languageTag=[string]$tag;inputMethodTips=[string[]]$tips;spellchecking=[bool]$raw[0].Spellchecking;handwriting=[bool]$raw[0].Handwriting}})}$result=[pscustomobject]@{languages=@($items);defaultInputMethodTip=$override};ConvertTo-Json -InputObject $result -Depth 8 -Compress"
+      "$ErrorActionPreference='Stop';$items=foreach($item in Get-WinUserLanguageList){[pscustomobject]@{languageTag=[string]$item.LanguageTag;inputMethodTips=[string[]]@($item.InputMethodTips);spellchecking=[bool]$item.Spellchecking;handwriting=[bool]$item.Handwriting}};$override=$null;try{$current=Get-WinDefaultInputMethodOverride;if($null -ne $current -and -not [string]::IsNullOrEmpty([string]$current.InputMethodTip)){$override=[string]$current.InputMethodTip}}catch{};$raw=@(Get-WinUserLanguageList);$profileKey='HKCU:\\Control Panel\\International\\User Profile';$langs=@((Get-Item -LiteralPath $profileKey).GetValue('Languages'));$disabledKey='HKCU:\\Software\\Microsoft\\Spelling\\Spellers\\Disabled';$disabled=@{};if(Test-Path -LiteralPath $disabledKey){$dk=Get-Item -LiteralPath $disabledKey;foreach($dn in $dk.GetValueNames()){$disabled[[string]$dn]=[int]$dk.GetValue($dn)}};if($raw.Count -eq 1 -and ([string]$raw[0].LanguageTag).Contains(' ') -and $langs.Count -gt 1){$items=@(foreach($tag in $langs){$sk=Get-Item -LiteralPath (Join-Path $profileKey $tag);$tips=@($sk.GetValueNames() | Where-Object {$_ -ne 'CachedLanguageName'} | Sort-Object { [int]$sk.GetValue($_) } | ForEach-Object { [string]$_ });$spell=[bool]$raw[0].Spellchecking;if($disabled.ContainsKey([string]$tag)){$spell=([int]$disabled[[string]$tag] -eq 0)};[pscustomobject]@{languageTag=[string]$tag;inputMethodTips=[string[]]$tips;spellchecking=$spell;handwriting=[bool]$raw[0].Handwriting}})}$result=[pscustomobject]@{languages=@($items);defaultInputMethodTip=$override};ConvertTo-Json -InputObject $result -Depth 8 -Compress"
     ),
     writeLanguages: async function writeLanguages(value) {
       if (isLanguageEnsure(value)) {
@@ -4365,11 +4365,31 @@ function createPersistTransactionModule(dependencies) {
       if (manages(target, "user_culture") && observed.user_culture !== true && (outcome.kind === "committable" || outcome.kind === "degraded")) {
         // 记下刚开启时的区域格式，还原时才能认出用户后来改了什么。记不下来不影响开启。
         // 步骤做完时 Windows 的写入已经落盘；实测立即读到的快照与等 20 秒后逐字节相同，不再固定等待。
+        let appliedSnapshotId = null;
         try {
           const saved = await dependencies.backupRepository.read();
           const culture = await dependencies.authorities.user_culture.read();
-          if (saved.kind === "value" && culture.kind === "value") await dependencies.writeAppliedCulture?.(saved.value.snapshotId, culture.value, carried);
+          if (saved.kind === "value" && culture.kind === "value") {
+            appliedSnapshotId = saved.value.snapshotId;
+            await dependencies.writeAppliedCulture?.(appliedSnapshotId, culture.value, carried);
+          }
         } catch {
+        }
+        // 慢机上 Windows 可能在这次读回成功之后才再写一次区域格式。20 秒后
+        // 在后台补记一次，别让旧记录把还原时的正常目标当成“用户中途改的”。
+        // 不拖慢本次开启；届时用户已还原/换了快照就什么都不做。
+        if (appliedSnapshotId !== null) {
+          setTimeout(async () => {
+            try {
+              const stateNow = await dependencies.stateRepository.read();
+              if (stateNow.value.committedTarget === null) return;
+              const backupNow = await dependencies.backupRepository.read();
+              if (backupNow.kind !== "value" || backupNow.value.snapshotId !== appliedSnapshotId) return;
+              const culture = await dependencies.authorities.user_culture.read();
+              if (culture.kind === "value") await dependencies.writeAppliedCulture?.(appliedSnapshotId, culture.value, carried);
+            } catch {
+            }
+          }, 20_000).unref?.();
         }
       }
       return outcome;

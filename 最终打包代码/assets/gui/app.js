@@ -194,7 +194,7 @@ function targetLabel(target) {
   const saved = book.templates.find(t => sameItems(t.items, items));
   return saved ? `“${saved.name}”` : `自定义（${itemNames(items)}）`;
 }
-let book = { templates: [], order: ["standard", "deep"], defaultId: "standard", region: "auto", guideSeen: true };
+let book = { templates: [], order: ["standard", "deep"], defaultId: "standard", region: "auto", guideSeen: true, trayTipSeen: false };
 let selectedId = "standard";
 let activeTarget = null;
 function templateOf(id) {
@@ -497,10 +497,11 @@ async function loadHistory() {
   } catch { /* 面板为辅助功能，失败不阻断 */ }
 }
 
+let scrollToResultOnce = false;
 const panelRenderer = createPanelRenderer({
   select: $,
   deviationOf,
-  onDetectDone: renderDetectResult,
+  onDetectDone: (response) => { const shouldScroll = scrollToResultOnce; scrollToResultOnce = false; renderDetectResult(response, shouldScroll); },
   onFontRefresh: loadFontsStatus,
 });
 
@@ -652,8 +653,13 @@ function handleEvent(event) {
     }
   }
   else if (event.type === "detect-error") {
+    scrollToResultOnce = false;
     document.getElementById("detectCard").classList.remove("visible");
     showToast(`检测没有完成：${event.error}`);
+  }
+  else if (event.type === "detect-cancelled") {
+    document.getElementById("detectCard").classList.remove("visible");
+    scrollToResultOnce = false;
   }
   else if (event.type === "phase") {
     // 阶段提示（如 IP 情报获取中）
@@ -1245,11 +1251,11 @@ function showTrayHint() {
   row.insertAdjacentElement("afterend", hint);
 }
 function showTrayTipOnce() {
-  try {
-    if (localStorage.getItem("envalign-tray-tip-seen") === "1") return;
-    localStorage.setItem("envalign-tray-tip-seen", "1");
-    setTimeout(() => showToast("小提示：点最小化或双击底部任务栏图标，会缩到右下角托盘；左键点蓝盾图标恢复窗口。", true), 1200);
-  } catch {}
+  if (book.trayTipSeen === true) return;
+  book.trayTipSeen = true;
+  // 记在用户数据里，不跟 WebView2 数据目录/端口走，换目录也不会再弹。
+  changeTemplates({ action: "traytip" }).then((problem) => { if (problem) book.trayTipSeen = false; });
+  setTimeout(() => showToast("小提示：点最小化或双击底部任务栏图标，会缩到右下角托盘；左键点蓝盾图标恢复窗口。", true), 1200);
 }
 let replies = 0;
 /** 回启动器的话：received 收到了，stay 不关，hide 留在后台，quit 退出。 */
@@ -1397,7 +1403,7 @@ window.envalignTray = async (action) => {
   if (document.querySelector("dialog")) return callWindow();
   if (document.getElementById("btnOn")?.disabled !== false) return showToast(BUSY_MESSAGE);
   if (document.getElementById("btnRecover").classList.contains("is-visible")) return showToast("上次的操作没有做完，请先点“继续恢复”");
-  if (action === "check") return refresh();
+  if (action === "check") return refresh(true);
   if (action === "restore") {
     if (lastState === "off") return showToast("现在没有开启，不用还原");
     return persistOff();
@@ -1516,6 +1522,7 @@ function startCheck() {
   $("#detectCard").classList.add("visible");
   fetch(`/api/check/start?region=${encodeURIComponent(document.getElementById("regionSelect")?.value || "auto")}`, { method: "POST" }).then(res => {
     if (!res.ok) {
+      scrollToResultOnce = false;
       $("#detectCard").classList.remove("visible");
       const loadingText = document.querySelector("#content .loading p");
       const message = res.status === 409
@@ -1529,7 +1536,8 @@ function startCheck() {
   });
 }
 
-function refresh() {
+function refresh(manual = false) {
+  if (manual) scrollToResultOnce = true;
   document.getElementById("staleNote")?.remove();
   startCheck();
 }
@@ -1789,7 +1797,7 @@ function renderFullContent(data) {
     ${helpButton("actions").outerHTML}
   </div>`;
 
-  html += `<div class="effect-note"><p>卸载前请先点“还原日常配置”。软件开着时，每隔约 30 秒会联网查一次出口 IP。</p><details class="item-help"><summary>联网详细说明</summary><p>软件开着时，每隔约 30 秒会连 ipwho.is 和 ipinfo.io，看出口 IP 变没变，查到的不保存。点“重新检测”时也会连；目标地区选“自动”时，启动和预览也会连。这两个网站能看到你的出口 IP。</p><p class="network-note">VPN、路由器、网卡、DNS、hosts 和 DoH，软件只检查、只提醒，不会改。</p></details></div>`;
+  html += `<div class="effect-note"><p>卸载前请先点“还原日常配置”。打开软件会自动检测一次；软件开着时，每隔约 30 秒会联网查一次出口 IP。</p><details class="item-help"><summary>联网详细说明</summary><p>打开软件自动检测时，会连 ipwho.is 和 ipinfo.io 查出口 IP，并用系统 DNS 查 api.anthropic.com。软件开着时，每隔约 30 秒也会连 ipwho.is 和 ipinfo.io，看出口 IP 变没变，查到的不保存。点“重新检测”、启动或还原成功后自动复测也会连；目标地区选“自动”时，启动和预览也会连。这两个 IP 网站能看到你的出口 IP，DNS 服务能看到这次查询。</p><p class="network-note">VPN、路由器、网卡、DNS、hosts 和 DoH，软件只检查、只提醒，不会改。</p></details></div>`;
 
   html += nodeCheckSuccessHtml();
   html += `<div id="detectResult">${buildDetectResultHtml(data)}</div>`;
@@ -1801,7 +1809,7 @@ function renderFullContent(data) {
   document.getElementById("btnOn")?.addEventListener("click", persistOn);
   document.getElementById("btnOff")?.addEventListener("click", persistOff);
   document.getElementById("btnRecover")?.addEventListener("click", persistRecover);
-  document.getElementById("btnRefresh")?.addEventListener("click", refresh);
+  document.getElementById("btnRefresh")?.addEventListener("click", () => refresh(true));
   document.getElementById("btnPreview")?.addEventListener("click", showPreview);
   document.getElementById("btnReport")?.addEventListener("click", showAlignmentReport);
   document.getElementById("btnReportDownload")?.addEventListener("click", downloadAlignmentReport);
@@ -1827,7 +1835,7 @@ function renderFullContent(data) {
 
 // renderDetectResult：detect-done 局部补丁，仅替换 score/ip/signals 与对齐建议容器，
 // 不重建选择器与按钮，也不再重拉 /api/regions、/api/status（regions 已缓存，status 被纯检测不变）。
-function renderDetectResult(data) {
+function renderDetectResult(data, scroll = false) {
   if (!document.getElementById("detectResult")) { renderFullContent(data); return; }
   const box = document.getElementById("detectResult");
   box.innerHTML = buildDetectResultHtml(data);
@@ -1837,7 +1845,7 @@ function renderDetectResult(data) {
     recs.innerHTML = recsHtml || "";
     recs.hidden = !recsHtml;
   }
-  box.scrollIntoView({ block: "start", behavior: "smooth" });
+  if (scroll) box.scrollIntoView({ block: "start", behavior: "smooth" });
 }
 
 // ── “？”按键：点一下出解释，再点一下收起。模板那一条在原地换成解释，其他的在下面展开 ──（要紧的话仍直接写在界面上）

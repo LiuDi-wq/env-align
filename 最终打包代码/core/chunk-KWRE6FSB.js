@@ -709,6 +709,7 @@ function createGuiOrchestrator(createRuntime, ipIntelFetcher) {
   const clients = /* @__PURE__ */ new Set();
   const MAX_SSE_CLIENTS = 16;
   let busy = false;
+  let lockSerial = 0;
   let lastDetectScore = null;
   let pendingRecheck = null;
   let progress = null;
@@ -758,15 +759,26 @@ function createGuiOrchestrator(createRuntime, ipIntelFetcher) {
     /** kind：fix 是启动、还原、恢复；check 是检测；fonts 是还原字体。 */
     tryAcquireLock: (res, kind) => {
       if (busy) {
+        // 自动检测只读、可丢；用户点的启动/还原应先做，别让网络慢拖住按钮。
+        if (kind === "fix" && busy === "check") {
+          lockSerial += 1;
+          busy = kind;
+          broadcast({ type: "detect-cancelled" });
+          return true;
+        }
         sendJson(res, { error: "操作进行中", message: BUSY_MESSAGES[busy] }, 409);
         return false;
       }
+      lockSerial += 1;
       busy = kind;
       return true;
     },
     busyKind: () => busy,
-    releaseLock: () => {
+    lockSerial: () => lockSerial,
+    releaseLock: (serial) => {
+      if (serial !== void 0 && serial !== lockSerial) return;
       busy = false;
+      lockSerial += 1;
     },
     getRuntime,
     ipIntelFetcher,
@@ -914,10 +926,10 @@ function knownRegion(code) {
     return false;
   }
 }
-function tidyTemplates({ templates, order, defaultId, region, guideSeen, background, remindOff, remindedAt, helpOff, dark }) {
+function tidyTemplates({ templates, order, defaultId, region, guideSeen, background, remindOff, remindedAt, helpOff, dark, trayTipSeen }) {
   const ids = [...BUILT_IN_TEMPLATES, ...templates.map((item) => `user:${item.name}`)];
   const kept = [...new Set(Array.isArray(order) ? order : [])].filter((id) => ids.includes(id));
-  return { templates, order: [...kept, ...ids.filter((id) => !kept.includes(id))], defaultId: ids.includes(defaultId) ? defaultId : "standard", region: knownRegion(region) ? region : "auto", guideSeen: guideSeen === true, background: background === true, remindOff: remindOff === true, remindedAt: Number.isFinite(remindedAt) ? remindedAt : 0, helpOff: helpOff === true, dark: dark === true };
+  return { templates, order: [...kept, ...ids.filter((id) => !kept.includes(id))], defaultId: ids.includes(defaultId) ? defaultId : "standard", region: knownRegion(region) ? region : "auto", guideSeen: guideSeen === true, background: background === true, remindOff: remindOff === true, remindedAt: Number.isFinite(remindedAt) ? remindedAt : 0, helpOff: helpOff === true, dark: dark === true, trayTipSeen: trayTipSeen === true };
 }
 async function readTemplateFile(file, valid) {
   const path = join(templatesFolder(), file);
@@ -963,7 +975,7 @@ async function readTemplates() {
   if (list === "broken") broken = true;
   return { ...tidyTemplates({ ...list === "broken" ? {} : list, templates }), broken };
 }
-var saveTemplateList = ({ order, defaultId, region, guideSeen, background, remindOff, remindedAt, helpOff, dark }) => writeTemplateFile("list.json", { order, defaultId, region, guideSeen, background, remindOff, remindedAt, helpOff, dark });
+var saveTemplateList = ({ order, defaultId, region, guideSeen, background, remindOff, remindedAt, helpOff, dark, trayTipSeen }) => writeTemplateFile("list.json", { order, defaultId, region, guideSeen, background, remindOff, remindedAt, helpOff, dark, trayTipSeen });
 var sendTemplates = (res, book) => sendJson(res, { ...book, templates: book.templates.map(({ name, items }) => ({ name, items })) });
 var templateQueue = Promise.resolve();
 function handleTemplates(res, method, url) {
@@ -999,6 +1011,7 @@ function handleTemplates(res, method, url) {
         if (book.defaultId === id) book.defaultId = `user:${item.name}`;
       }
     } else if (action === "guide") book.guideSeen = true;
+    else if (action === "traytip") book.trayTipSeen = true;
     else if (action === "remind") {
       if (id !== "on" && id !== "off") return reject("提醒只能选开或关");
       book.remindOff = id === "off";
@@ -1082,12 +1095,16 @@ async function handleRecover(orchestrator, res) {
 }
 async function handleCheckStart(orchestrator, res, url) {
   if (!orchestrator.tryAcquireLock(res, "check")) return;
+  const token = orchestrator.lockSerial();
+  const current = () => orchestrator.lockSerial() === token;
   res.writeHead(202);
   res.end();
   try {
     orchestrator.broadcast({ type: "phase", label: "正在获取 IP 情报…" });
     const status = await (await orchestrator.getRuntime()).status();
+    if (!current()) return;
     const ipIntel = await orchestrator.ipIntelFetcher();
+    if (!current()) return;
     const requested = url?.searchParams?.get("region") ?? null;
     let target = null;
     if (requested === "auto" || requested === null) {
@@ -1096,11 +1113,13 @@ async function handleCheckStart(orchestrator, res, url) {
       target = getTargetRegion(parseRegionCode(requested, "explicit"));
     }
     if (!target) target = getTargetRegion(status.target?.region ?? status.preferredRegion);
-    await runDetection(target.code, target.timezone, target.lang, ipIntel, orchestrator.checkEventConsumer);
+    await runDetection(target.code, target.timezone, target.lang, ipIntel, (event) => {
+      if (current()) orchestrator.checkEventConsumer(event);
+    });
   } catch (error) {
-    orchestrator.broadcast({ type: "detect-error", error: error instanceof Error ? error.message : String(error) });
+    if (current()) orchestrator.broadcast({ type: "detect-error", error: error instanceof Error ? error.message : String(error) });
   } finally {
-    orchestrator.releaseLock();
+    orchestrator.releaseLock(token);
   }
 }
 /** 上次没做完时，查记录里还有哪几项没还原好。读不到就不写，不影响查状态。 */
@@ -1183,7 +1202,7 @@ function handleOpenNodeCheckSite(site, res) {
   try {
     const url = NODE_CHECK_URLS[site];
     const child = process.platform === "win32"
-      ? spawn("rundll32.exe", ["url.dll,FileProtocolHandler", url], { detached: true, stdio: "ignore", windowsHide: true })
+      ? spawn("explorer.exe", [url], { detached: true, stdio: "ignore", windowsHide: true })
       : spawn("xdg-open", [url], { detached: true, stdio: "ignore" });
     child.on("error", () => {});
     child.unref();
