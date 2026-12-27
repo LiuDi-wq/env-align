@@ -6,7 +6,7 @@
 [Setup]
 AppId={{4C3C890A-82CD-4D32-B201-A74FBD7B68DC}
 AppName={#MyAppName}
-AppVersion={#MyAppVersion} 安全修正9
+AppVersion={#MyAppVersion} 安全修正10
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 DefaultDirName={localappdata}\Programs\EnvAlign
@@ -15,7 +15,7 @@ DisableProgramGroupPage=yes
 DisableDirPage=no
 UsePreviousAppDir=yes
 OutputDir=output
-OutputBaseFilename=环境特征对齐器_安全修正版9
+OutputBaseFilename=环境特征对齐器_安全修正版10
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
@@ -27,7 +27,7 @@ UninstallDisplayIcon={app}\EnvAlign.exe
 UninstallFilesDir={app}\uninstall
 VersionInfoCompany=EnvAlign
 VersionInfoDescription=EnvAlign Setup
-VersionInfoVersion=0.2.0.9
+VersionInfoVersion=0.2.0.10
 
 ; 程序开着时，先提醒关掉再安装或卸载。这个名字由 EnvAlign.exe 的单实例功能创建。
 AppMutex=com.envalign.desktop-sim

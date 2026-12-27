@@ -1,5 +1,29 @@
 # 更新记录 / Changelog
 
+## 0.2.0-rc.2-env10 — 2026-12-27 安全修正10
+
+这一版修复“点继续恢复后一直提示区域格式还没恢复”的问题。安装包：`环境特征对齐器_安全修正版10.exe`，SHA-256：`302EB68B2DB4BE0EE9A2701CAA56559769D1DC7062E4A7DAD28D0DE63ED13F4D`（25,975,856 字节）。
+
+### 中文
+
+- **为什么一直卡在“区域格式”**：切换地区时，写出“区域名称/语言”后 Windows 可能提前连带把区域格式换掉。以前某一步失败回滚时，还没轮到写入的“区域格式”只会被标成已退回，实际被连带改掉的格式没有退回。之后再开启会把“日语格式 + 国家/地区仍是中国”的中间状态记成日常备份；还原时旧代码又按格式语言把国家/地区强制设成日本，Windows 随即把 Geo 改回日本，跟备份里的中国对不上，读回校验便永远失败，点多少次“继续恢复”都没用。
+- **失败回滚把连带改动的区域格式也退回**：开启失败进行补偿时，对所有尚未写入的计划步骤先核对实际值；实际值已被前面的写入连带改掉，就恢复成事务前的原值，并把计划步骤标为已补偿。完全退回后不再留下需要再点“继续恢复”的半截事务。
+- **“继续恢复”会补齐旧版留下的半截回滚**：恢复 protect 事务时，planned 步骤若实际值已偏离就按原值补回；旧版误标成 compensated、但实际并未退回的步骤也会再核对并补回。单次写入暂时失败时，再点一次恢复可重试。
+- **整份区域格式快照按快照自己的国家/地区还原**：`HKCU\Control Panel\International\Geo\Nation` 是 Windows 的 HomeLocation GeoId；写整份快照时按它调用 `Set-WinHomeLocation`，不再从语言名反推。合法的“外语格式 + 原来的国家/地区”也能原样还原；只指定目标语言名时仍按原有地区映射。
+- **开启后的 20 秒后台补记不再干扰还原**：只有这次开启仍是当前状态（状态修订号未变、没有进行中的事务、不是待恢复状态、仍是同一快照）时才更新 `applied-culture.json`。开始还原后，旧定时器不会再拿还原写出的值覆盖刚开启时的记录。
+- **诊断包显示实际版本**：软件版本从陈旧的“安全修正7 / 2026-12-23”改为“安全修正10 / 2026-12-27”；桌面启动器日志、安装包和程序显示同步使用安全修正10。
+- **验证**：新增 6 项回归测试，覆盖快照 Geo 解析、旧版半截回滚复现与修复、继续恢复重试、失败回滚实际退回以及延迟补记防护，全部通过；并在 Windows 上实测本机现场恢复。
+
+### English
+
+Security Revision 10 (2026-12-27) fixes a restore that remained stuck on “regional format” forever after repeated **Continue recovery** attempts.
+
+- A failed region change could leave Windows' regional format changed by the earlier locale/language write while its journal step was still `planned`. The old compensation only marked that step as returned. A later backup could therefore store a mixed state (for example Japanese formats with China as country/region), and restoring it forced Japan from the format name; Windows rewrote Geo, so the exact readback check could never pass.
+- Failed protect transactions now verify every untouched planned step against its original value and revert it if Windows changed it indirectly; the transaction is then fully compensated.
+- Protect recovery also repairs half-completed rollbacks left by older versions and retries an interrupted repair. Whole-culture snapshots now set `Set-WinHomeLocation` from the snapshot's own `International\Geo\Nation` rather than guessing from the format language. A target culture name still uses the existing region mapping.
+- The delayed 20-second `applied-culture` refresh now runs only if the successful protect still has the same state revision, no active transaction, healthy state, and the same snapshot. It can no longer overwrite the record while or after a restore starts.
+- Diagnostic bundles, the launcher log, and the installer now identify this build as Security Revision 10 (2026-12-27). Six new regression tests cover the root cause, legacy-journal repair, retry, rollback, and the delayed-write guard; the bundled installer was also exercised on Windows.
+
 ## 0.2.0-rc.2-env9 — 2026-12-24 补充更新
 
 版本号仍是「安全修正9」。以下是本版补充更新。

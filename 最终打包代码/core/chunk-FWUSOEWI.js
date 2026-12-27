@@ -1192,6 +1192,27 @@ var LANGUAGE_SECTION = /^\[HKEY_CURRENT_USER\\Control Panel\\International\\User
 function decodeRegistryExport(encoded) {
   return gunzipSyncCulture(Buffer.from(encoded, "base64")).toString("utf16le").replace(/^\uFEFF/u, "").replace(/\r\n/gu, "\n");
 }
+/** 区域格式快照里的“国家/地区”是 International\Geo\Nation（同一数值也是 HomeLocation 的 GeoId）。
+ * 区域格式可以和国家/地区不同，例如“日语格式 + 中国”。还原整份快照时必须按快照里的地理位置设置，
+ * 不能看语言名反推；否则 Windows 会把 Geo 改回语言默认国家，读回比较就永远对不上。 */
+function cultureHomeGeoId(profile) {
+  try {
+    let inside = false;
+    for (const line of decodeRegistryExport(profile.international).split("\n")) {
+      if (/^\[.+\]\s*$/u.test(line)) {
+        inside = /^\[HKEY_CURRENT_USER\\Control Panel\\International\\Geo\]$/iu.test(line.trim());
+        continue;
+      }
+      const match = inside ? /^"Nation"="([1-9]\d{0,3})"\s*$/u.exec(line.trim()) : null;
+      if (match !== null) {
+        const geoId = Number(match[1]);
+        if (Number.isSafeInteger(geoId) && geoId <= 999) return geoId;
+      }
+    }
+  } catch {
+  }
+  return null;
+}
 function withoutLanguageSections(text) {
   let included = true;
   return text.split("\n").filter((line) => {
@@ -3245,8 +3266,11 @@ function createNativeLocaleRegistry(runner) {
     ),
     readCulture: () => runPowerShellJson(runner, "$ErrorActionPreference='Stop';function Pack-Reg([string]$k){$p=Join-Path $env:TEMP ('envalign-'+[guid]::NewGuid().ToString('N')+'.reg');try{& reg.exe export $k $p /y | Out-Null;if($LASTEXITCODE -ne 0){throw ('export failed: '+$k)};$b=[IO.File]::ReadAllBytes($p);$ms=[IO.MemoryStream]::new();$g=[IO.Compression.GZipStream]::new($ms,[IO.Compression.CompressionLevel]::Optimal,$true);try{$g.Write($b,0,$b.Length)}finally{$g.Dispose()};[Convert]::ToBase64String($ms.ToArray())}finally{if(Test-Path -LiteralPath $p){Remove-Item -LiteralPath $p -Force}}};$r=[pscustomobject]@{name=[string](Get-Culture).Name;international=(Pack-Reg 'HKCU\\Control Panel\\International');keyboardLayout=(Pack-Reg 'HKCU\\Keyboard Layout')};ConvertTo-Json -InputObject $r -Compress"),
     writeCulture: async (value) => {
-      const script = "function Apply-Home([string]$c){$g=$null;if($c -eq 'en-US'){$g=244}elseif($c -eq 'en-GB'){$g=242}elseif($c -eq 'ja-JP'){$g=122}elseif($c -eq 'en-SG'){$g=215}elseif($c -eq 'zh-CN'){$g=45}elseif($c -eq 'en-CA'){$g=39}elseif($c -eq 'en-AU'){$g=12}elseif($c -eq 'de-DE'){$g=94}elseif($c -eq 'fr-FR'){$g=84};if($null -ne $g){Set-WinHomeLocation -GeoId $g}};if($value -is [string]){Set-Culture -CultureInfo ([string]$value);Apply-Home ([string]$value)}else{Set-Culture -CultureInfo ([string]$value.name);Apply-Home ([string]$value.name);function Unpack-Reg([string]$b,[string]$k){$id=[guid]::NewGuid().ToString('N');$zp=Join-Path $env:TEMP ('envalign-'+$id+'.gz');$p=Join-Path $env:TEMP ('envalign-'+$id+'.reg');try{[IO.File]::WriteAllBytes($zp,[Convert]::FromBase64String($b));$in=[IO.File]::OpenRead($zp);$out=[IO.File]::Create($p);$g=[IO.Compression.GZipStream]::new($in,[IO.Compression.CompressionMode]::Decompress);try{$g.CopyTo($out)}finally{$g.Dispose();$out.Dispose();$in.Dispose()};if([IO.File]::ReadAllText($p) -match '(?m)^\\['){& reg.exe import $p | Out-Null;if($LASTEXITCODE -ne 0){throw ('import failed: '+$k)}}}finally{if(Test-Path -LiteralPath $p){Remove-Item -LiteralPath $p -Force};if(Test-Path -LiteralPath $zp){Remove-Item -LiteralPath $zp -Force}}};Unpack-Reg ([string]$value.international) 'HKCU\\Control Panel\\International';Unpack-Reg ([string]$value.keyboardLayout) 'HKCU\\Keyboard Layout'}";
-      await writePowerShellJson(runner, script, value);
+      const script = "function Apply-Home([string]$c){$g=$null;if($c -eq 'en-US'){$g=244}elseif($c -eq 'en-GB'){$g=242}elseif($c -eq 'ja-JP'){$g=122}elseif($c -eq 'en-SG'){$g=215}elseif($c -eq 'zh-CN'){$g=45}elseif($c -eq 'en-CA'){$g=39}elseif($c -eq 'en-AU'){$g=12}elseif($c -eq 'de-DE'){$g=94}elseif($c -eq 'fr-FR'){$g=84};if($null -ne $g){Set-WinHomeLocation -GeoId $g}};if($value -is [string]){Set-Culture -CultureInfo ([string]$value);Apply-Home ([string]$value)}else{Set-Culture -CultureInfo ([string]$value.name);if($null -ne $value.homeGeoId){Set-WinHomeLocation -GeoId ([int]$value.homeGeoId)}else{Apply-Home ([string]$value.name)};function Unpack-Reg([string]$b,[string]$k){$id=[guid]::NewGuid().ToString('N');$zp=Join-Path $env:TEMP ('envalign-'+$id+'.gz');$p=Join-Path $env:TEMP ('envalign-'+$id+'.reg');try{[IO.File]::WriteAllBytes($zp,[Convert]::FromBase64String($b));$in=[IO.File]::OpenRead($zp);$out=[IO.File]::Create($p);$g=[IO.Compression.GZipStream]::new($in,[IO.Compression.CompressionMode]::Decompress);try{$g.CopyTo($out)}finally{$g.Dispose();$out.Dispose();$in.Dispose()};if([IO.File]::ReadAllText($p) -match '(?m)^\\['){& reg.exe import $p | Out-Null;if($LASTEXITCODE -ne 0){throw ('import failed: '+$k)}}}finally{if(Test-Path -LiteralPath $p){Remove-Item -LiteralPath $p -Force};if(Test-Path -LiteralPath $zp){Remove-Item -LiteralPath $zp -Force}}};Unpack-Reg ([string]$value.international) 'HKCU\\Control Panel\\International';Unpack-Reg ([string]$value.keyboardLayout) 'HKCU\\Keyboard Layout'}";
+      // 还原整份快照时按快照自己的 Geo\Nation 设“国家/地区”；只设目标语言名时才按语言映射。
+      // 传进去的 homeGeoId 是临时计算值，不写进备份或状态文件（快照的格式仍是原来的三个字段）。
+      const input = typeof value === "string" ? value : { ...value, homeGeoId: cultureHomeGeoId(value) };
+      await writePowerShellJson(runner, script, input);
       if (typeof value !== "string") {
         await waitForWindowsWriteback(registry.readCulture, value);
         await writePowerShellJson(runner, CULTURE_PARTIAL_REPAIR_SCRIPT, value);
@@ -3748,6 +3772,7 @@ async function executePlan(input) {
     return degraded.length === 0 ? { kind: "committable", degraded: [] } : { kind: "degraded", degraded };
   } catch {
     let incomplete = false;
+    const modifiedIds = new Set(modified.map((entry) => entry.id));
     for (const entry of [...modified].reverse()) {
       try {
         await input.journal.transition(entry.id, "compensating");
@@ -3757,6 +3782,30 @@ async function executePlan(input) {
         incomplete = true;
         try {
           await input.journal.transition(entry.id, "recovery_required");
+        } catch {
+        }
+      }
+    }
+    // 还没轮到的步骤也可能被前面的写入连带改了：比如改“区域名称/语言”后，
+    // Windows 会自己把区域格式也换掉，而区域格式这一步还停在 planned。
+    // 退回时不能只把它标成 compensated；先核对实际值，和事务前的原值不同就退回去。
+    for (const step of [...input.steps].reverse()) {
+      if (step.action === "noop" || modifiedIds.has(step.id)) continue;
+      if (input.journal.phaseOf(step.id) !== "planned") continue;
+      try {
+        const original = input.journal.originalOf(step.id);
+        if (original === void 0) throw new Error(`Missing original value for untouched step: ${step.id}`);
+        const actual = await input.authorities[step.id].read();
+        if (!storedValueEquals(actual, original)) {
+          await input.journal.transition(step.id, "applying");
+          await input.authorities[step.id].write(original);
+          await input.journal.transition(step.id, "compensating");
+        }
+        await input.journal.transition(step.id, "compensated");
+      } catch {
+        incomplete = true;
+        try {
+          await input.journal.transition(step.id, "recovery_required");
         } catch {
         }
       }
@@ -3771,7 +3820,9 @@ function createJournalReporter(repository, initial) {
   return Object.freeze({
     transition: async (id, phase) => {
       current = await repository.transition(current, id, phase);
-    }
+    },
+    originalOf: (id) => current.steps.find((step) => step.id === id)?.original,
+    phaseOf: (id) => current.steps.find((step) => step.id === id)?.phase
   });
 }
 
@@ -3998,27 +4049,39 @@ async function recoverProtectTransaction(input) {
     failed.length = 0;
     for (const entry of [...journal.steps].reverse()) {
       const id = stepId(entry);
-      if (id === void 0 || entry.phase === "compensated") continue;
-      if (entry.phase === "planned") {
-        if (input.journalDegraded !== true) {
-          try {
-            journal = await input.journalRepository.transition(journal, id, "compensated");
-          } catch {
-            failed.push(id);
-            journal = await markRecoveryRequired(input.journalRepository, journal, id);
-          }
-          continue;
-        }
-        journal = await markRecoveryRequired(input.journalRepository, journal, id);
-      }
+      if (id === void 0) continue;
       const original = stored(entry.original);
       if (original === void 0) {
-        failed.push(id);
-        journal = await markRecoveryRequired(input.journalRepository, journal, id);
+        if (entry.phase !== "compensated") {
+          failed.push(id);
+          journal = await markRecoveryRequired(input.journalRepository, journal, id);
+        }
         continue;
       }
       try {
-        const phase = journal.steps.find((step) => step.id === id).phase;
+        let phase = journal.steps.find((step) => step.id === id).phase;
+        if (phase === "compensated") {
+          // 旧版对 planned 步骤只改标记、不核对实际值。升级后第一次恢复要再查一遍：
+          // 如果它早已被前面的写入连带改了（比如区域格式），现在补退回去。
+          const actual = await input.authorities[id].read();
+          if (!storedValueEquals(actual, original)) {
+            const outcome = await input.authorities[id].write(original);
+            if (outcome !== void 0) throw new Error(`Compensation write denied on ${id}`);
+            const repaired = await input.authorities[id].read();
+            if (!storedValueEquals(repaired, original)) throw new Error("Compensation readback mismatch");
+          }
+          continue;
+        }
+        if (phase === "planned") {
+          const actual = await input.authorities[id].read();
+          if (storedValueEquals(actual, original)) {
+            journal = await input.journalRepository.transition(journal, id, "compensated");
+            continue;
+          }
+          // 步骤本身没轮到，但实际值已被连带改了：按事务前的原值退回。
+          journal = await input.journalRepository.transition(journal, id, "applying");
+          phase = "applying";
+        }
         if (phase !== "compensating") journal = await input.journalRepository.transition(journal, id, "compensating");
         const outcome = await input.authorities[id].write(original);
         if (outcome !== void 0) throw new Error(`Compensation write denied on ${id}`);
@@ -4366,23 +4429,26 @@ function createPersistTransactionModule(dependencies) {
         // 记下刚开启时的区域格式，还原时才能认出用户后来改了什么。记不下来不影响开启。
         // 步骤做完时 Windows 的写入已经落盘；实测立即读到的快照与等 20 秒后逐字节相同，不再固定等待。
         let appliedSnapshotId = null;
+        let appliedStateRevision = null;
         try {
           const saved = await dependencies.backupRepository.read();
           const culture = await dependencies.authorities.user_culture.read();
           if (saved.kind === "value" && culture.kind === "value") {
             appliedSnapshotId = saved.value.snapshotId;
             await dependencies.writeAppliedCulture?.(appliedSnapshotId, culture.value, carried);
+            appliedStateRevision = (await dependencies.stateRepository.read()).value.revision;
           }
         } catch {
         }
         // 慢机上 Windows 可能在这次读回成功之后才再写一次区域格式。20 秒后
         // 在后台补记一次，别让旧记录把还原时的正常目标当成“用户中途改的”。
-        // 不拖慢本次开启；届时用户已还原/换了快照就什么都不做。
-        if (appliedSnapshotId !== null) {
+        // 不拖慢本次开启；只有这次开启仍是当前状态（修订号未变、没有进行中的事务、
+        // 健康状态正常、同一快照还生效）才补记。开始还原后别的写入不能冒充“刚开启的样子”。
+        if (appliedSnapshotId !== null && appliedStateRevision !== null) {
           setTimeout(async () => {
             try {
               const stateNow = await dependencies.stateRepository.read();
-              if (stateNow.value.committedTarget === null) return;
+              if (stateNow.value.revision !== appliedStateRevision || stateNow.value.activeTransactionId !== null || stateNow.value.health === "recovery_required" || stateNow.value.committedTarget === null) return;
               const backupNow = await dependencies.backupRepository.read();
               if (backupNow.kind !== "value" || backupNow.value.snapshotId !== appliedSnapshotId) return;
               const culture = await dependencies.authorities.user_culture.read();
