@@ -1175,12 +1175,17 @@ function isLanguageEnsure(value) {
 function languageTagsOf(value) {
   return Array.isArray(value) ? value : value.languages.map((item) => item.languageTag);
 }
-/** Windows 会把 zh-CN 记成 zh-Hans-CN，两个写法是同一种语言。 */
+/** Windows 会把 zh-CN 记成 zh-Hans-CN，把 ja-JP 记成中性标签 ja；这些写法表示同一种语言。 */
 function fullLanguageTag(tag) {
-  return tag.replace(/^zh-(cn|sg)$/iu, "zh-Hans-$1").replace(/^zh-(tw|hk|mo)$/iu, "zh-Hant-$1");
+  const full = tag.replace(/^zh-(cn|sg)$/iu, "zh-Hans-$1").replace(/^zh-(tw|hk|mo)$/iu, "zh-Hant-$1");
+  return /^ja$/iu.test(full) ? "ja-JP" : full;
 }
 function sameLanguage(left, right) {
   return fullLanguageTag(left).toLowerCase() === fullLanguageTag(right).toLowerCase();
+}
+/** 写语言列表时 PowerShell 按字符串比标签：查找/移除日语既要含 ja-JP，也要含 Windows 实际返回的 ja。 */
+function languageTagAliases(tag) {
+  return [...new Set([tag, fullLanguageTag(tag), tag.split("-")[0]].map((item) => item.toLowerCase()))];
 }
 function hasLanguageTag(value, tag) {
   return languageTagsOf(value).some((item) => sameLanguage(item, tag));
@@ -3151,24 +3156,46 @@ foreach($ln in $logical){if($ln -match '^\[(.+)\]\s*$'){$name=$Matches[1];$inclu
 $p=Join-Path $env:TEMP ('envalign-partial-'+[guid]::NewGuid().ToString('N')+'.reg')
 if($keep.Count -gt 2){try{[IO.File]::WriteAllText($p,(($keep -join [Environment]::NewLine)+[Environment]::NewLine),[Text.Encoding]::Unicode);& reg.exe import $p|Out-Null;if($LASTEXITCODE -ne 0){throw 'partial import failed'}}finally{if(Test-Path -LiteralPath $p){Remove-Item -LiteralPath $p -Force}}}
 `;
+/** 第一遍导入后，Windows 可能按当前输入习惯把 A 状态里的部分项重写（例如 Show* 开关、
+ * 额外的 zh-Hans 语言档案）。等它自己的写回停下后，完整再导入一次快照；这次不再调用
+ * Set-Culture，实测这些项才会保留。保留标志位、输入习惯也是“还原日常配置”的一部分。 */
+var CULTURE_FULL_REPAIR_SCRIPT = String.raw`
+$ErrorActionPreference='Stop'
+function Repair-Reg([string]$b,[string]$k){
+  $id=[guid]::NewGuid().ToString('N')
+  $zp=Join-Path $env:TEMP ('envalign-repair-'+$id+'.gz')
+  $p=Join-Path $env:TEMP ('envalign-repair-'+$id+'.reg')
+  try{
+    [IO.File]::WriteAllBytes($zp,[Convert]::FromBase64String($b))
+    $in=[IO.File]::OpenRead($zp)
+    $out=[IO.File]::Create($p)
+    $g=[IO.Compression.GZipStream]::new($in,[IO.Compression.CompressionMode]::Decompress)
+    try{$g.CopyTo($out)}finally{$g.Dispose();$out.Dispose();$in.Dispose()}
+    if([IO.File]::ReadAllText($p) -match '(?m)^\['){& reg.exe import $p | Out-Null;if($LASTEXITCODE -ne 0){throw ('repair import failed: '+$k)}}
+  }finally{if(Test-Path -LiteralPath $p){Remove-Item -LiteralPath $p -Force};if(Test-Path -LiteralPath $zp){Remove-Item -LiteralPath $zp -Force}}
+}
+Repair-Reg ([string]$value.international) 'HKCU\Control Panel\International'
+Repair-Reg ([string]$value.keyboardLayout) 'HKCU\Keyboard Layout'
+`;
 /**
  * Windows 改完区域格式后会晚一点再覆盖一次注册表。这里不再盲等 20 秒：
- * 轮询读回，直到当前快照真的等于要恢复的目标（连续两次），最多等 20 秒。
- * 到点还没相等就按原流程继续局部修补，不改变失败处理。
+ * 轮询读回，直到当前快照连续至少 2 秒都等于要恢复的目标，最多等 20 秒。
+ * 两次读回可能落在 Windows 延迟改写之前，必须看它在一小段时间内保持不变。
+ * 到点还没稳定就按原流程继续修补，不改变失败处理。
  */
 async function waitForWindowsWriteback(readCulture, expected) {
   reportProgress({ wait: 20 });
   const expectedValue = storedValue(expected);
   const deadline = Date.now() + 20000;
-  let consecutive = 0;
+  let matchingSince = null;
   while (true) {
     let current;
     try { current = await readCulture(); } catch { current = null; }
     if (current !== null && validateCultureProfile(current) && storedValueEquals(storedValue(current), expectedValue)) {
-      consecutive += 1;
-      if (consecutive >= 2) return true;
+      if (matchingSince === null) matchingSince = Date.now();
+      if (Date.now() - matchingSince >= 2000) return true;
     } else {
-      consecutive = 0;
+      matchingSince = null;
     }
     const remaining = deadline - Date.now();
     if (remaining <= 0) return false;
@@ -3242,8 +3269,8 @@ function createNativeLocaleRegistry(runner) {
         if (value.base !== void 0) await writeLanguages(value.base);
         return writePowerShellJson(
           runner,
-          "$tag=[string]$value.ensureLanguage;$drop=@($value.dropLanguages|ForEach-Object{[string]$_});$list=Get-WinUserLanguageList;foreach($item in @($list|Where-Object{$drop -contains [string]$_.LanguageTag})){$list.Remove($item)|Out-Null};if(@($list|Where-Object{[string]$_.LanguageTag -ieq $tag}).Count -eq 0){$new=New-WinUserLanguageList -Language $tag;$list.Add($new[0])|Out-Null};Set-WinUserLanguageList -LanguageList $list -Force",
-          { ensureLanguage: value.ensureLanguage, dropLanguages: value.dropLanguages.flatMap((tag) => [tag, fullLanguageTag(tag)]) }
+          "$tag=[string]$value.ensureLanguage;$aliases=@($value.ensureAliases|ForEach-Object{[string]$_});$drop=@($value.dropLanguages|ForEach-Object{[string]$_});$list=Get-WinUserLanguageList;foreach($item in @($list|Where-Object{$drop -contains [string]$_.LanguageTag})){$list.Remove($item)|Out-Null};if(@($list|Where-Object{$aliases -contains [string]$_.LanguageTag}).Count -eq 0){$new=New-WinUserLanguageList -Language $tag;$list.Add($new[0])|Out-Null};Set-WinUserLanguageList -LanguageList $list -Force",
+          { ensureLanguage: value.ensureLanguage, ensureAliases: languageTagAliases(value.ensureLanguage), dropLanguages: [...new Set(value.dropLanguages.flatMap(languageTagAliases))] }
         );
       }
       if (Array.isArray(value)) {
@@ -3270,10 +3297,20 @@ function createNativeLocaleRegistry(runner) {
       // 还原整份快照时按快照自己的 Geo\Nation 设“国家/地区”；只设目标语言名时才按语言映射。
       // 传进去的 homeGeoId 是临时计算值，不写进备份或状态文件（快照的格式仍是原来的三个字段）。
       const input = typeof value === "string" ? value : { ...value, homeGeoId: cultureHomeGeoId(value) };
-      await writePowerShellJson(runner, script, input);
-      if (typeof value !== "string") {
-        await waitForWindowsWriteback(registry.readCulture, value);
-        await writePowerShellJson(runner, CULTURE_PARTIAL_REPAIR_SCRIPT, value);
+      // Set-Culture 之后 Windows 的 Get-Culture 偶尔还会短暂返回旧名称，或把延迟写回重新盖上来。
+      // 目标语言名也轮询到连续 2 秒读回目标再交给上层校验；偶尔一轮不稳，就重新设置再确认一次。
+      // 整份快照若第一遍被 Windows 规范化，先等写回停下，再完整导入一次（不再调用 Set-Culture）。
+      let writebackMatched = false;
+      for (let attempt = 1; attempt <= 2 && !writebackMatched; attempt++) {
+        await writePowerShellJson(runner, script, input);
+        writebackMatched = await waitForWindowsWriteback(registry.readCulture, value);
+        if (typeof value !== "string") {
+          await writePowerShellJson(runner, CULTURE_PARTIAL_REPAIR_SCRIPT, value);
+          if (!writebackMatched) {
+            await writePowerShellJson(runner, CULTURE_FULL_REPAIR_SCRIPT, value);
+            writebackMatched = await waitForWindowsWriteback(registry.readCulture, value);
+          }
+        }
       }
     },
     removeCulture: async () => {

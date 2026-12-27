@@ -43,7 +43,7 @@ struct ReadyMessage {
 }
 
 const TRAY_ID: &str = "envalign";
-const BUILD: &str = "安全修正10";
+const BUILD: &str = "安全修正11";
 
 /// 点 × 或“完全关闭”时先问网页：网页知道有没有还原、要不要留在后台。
 /// 网页 5 秒没有回应就直接关，免得卡死了关不掉。

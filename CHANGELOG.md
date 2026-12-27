@@ -1,5 +1,27 @@
 # 更新记录 / Changelog
 
+## 0.2.0-rc.2-env11 — 2026-12-27 安全修正11
+
+这一版修好“切日本启动失败”，并保证还原到带前导 0 的中文日常状态（A）也成功。安装包：`环境特征对齐器_安全修正版11.exe`，SHA-256：`A5BF42D369B68489ABC9531AD86D70BFC16B031D66F00275D65AE8289114E293`（25,972,056 字节）。
+
+### 中文
+
+- **切日本失败的原因不是写入失败**：选“自定义 → 日本”保留中文并追加日语时，`Set-WinUserLanguageList` 实际写进去了，但 Windows 回读把 `ja-JP` 规范成中性标签 **`ja`**。旧校验 `sameLanguage()` 只归一了中文（`zh-CN → zh-Hans-CN`），认为 `ja ≠ ja-JP`，抛出 `Readback did not match user_languages`，把已经成功的写入连同前面四步全部回滚，界面只显示“没有改成功，设置已全部退回”。
+- **语言等价与增删都认 Windows 的 `ja`**：把 `ja` 和 `ja-JP` 当作同一种语言；追加前“是否已有”、写后 `languageEnsureSatisfied`、状态/预览比较都一致。传给 PowerShell 的查找、移除别名也同时包含 `ja-JP` 和 `ja`，所以成功后能正常切到别处，不会因为 `ja` 没被移除而卡住，也不会重复添加。
+- **还原 A 状态时做二次导入兜底**：A 的带前导 0 时间格式（`HH:mm` / `HH:mm:ss`）、四个 `User Profile\Show*` 开关、额外的 `zh-Hans` 语言档案和键盘 `Preload` 条目，第一遍写完可能被 Windows 按当前输入习惯改写。等待不稳定时，在不再次调用 `Set-Culture` 的前提下，把完整快照（国际设置 + 键盘布局）再导入一次并重新确认。带前导 0 的时间格式和其余可见设置能保持为 A；Windows 过一会儿仍会自行清理 `ShowCasing`/`ShowShiftLock` 等旧输入习惯位及兼容的 `zh-Hans` 档案，这几项不长期保留，但不影响补零格式和正常使用。
+- **读回要连续稳定 2 秒，偶发不稳会重试**：只连续两次快速读到目标可能正好落在 Windows 延迟改写之前（不到两秒就会变）。现在要连续至少 2 秒都等于目标才算写完；目标语言名也走同样的等待，不再一次读回旧名称就误判失败。若一轮仍不稳定，会重新设置并确认一次（整份快照先按原流程做局部/完整修补）。
+- **验证**：回归测试增至 8 项（日语中性标签、写后校验、移除别名、原有防污染 6 项）全部通过；最终版本在真实 Windows 上连续两轮实测 `A → 目标日本（语言列表实际出现 zh-Hans-CN + ja，culture=ja-JP，Home=122）→ 切回中国（只剩 zh-Hans-CN）→ 还原 A（时间 HH:mm / HH:mm:ss，国家中国，culture=zh-CN）` 全程成功，真实软件状态仍是 daily / healthy。
+
+### English
+
+Security Revision 11 (2026-12-27) fixes starting a Japan switch and makes restoring the earlier Chinese daily state A reliable.
+
+- **Japan start failed in the readback check, not the write**: Windows stores and returns the requested `ja-JP` user language as the neutral tag `ja`. The old `sameLanguage()` only normalized Chinese tags, so `ja ≠ ja-JP` raised `Readback did not match user_languages` and rolled back every step.
+- Language equivalence, the “already present” check, post-write verification, previews and PowerShell removal aliases now all treat `ja` and `ja-JP` as the same language. Switching away removes the neutral tag, and it is not duplicated.
+- When a first write of snapshot A is not stable (Windows may normalize some profile fields), a second full import — without another `Set-Culture` — runs and is polled again. The visible A settings, including `HH:mm` / `HH:mm:ss`, persist; Windows later still clears `ShowCasing`/`ShowShiftLock`-style legacy input flags and the compatibility `zh-Hans` profile, which do not affect the padded time format or normal use.
+- Readback must now stay equal for at least two continuous seconds; two quick reads could fall just before Windows' delayed rewrite. Target language names use the same wait, and one whole write attempt is retried if it never becomes stable (with the existing partial/full repair for snapshots).
+- Eight regression tests pass; two consecutive real-Windows runs of `A → Japan (actual tags zh-Hans-CN + ja, culture ja-JP, Home 122) → China (only zh-Hans-CN) → restore A (HH:mm / HH:mm:ss, China, zh-CN)` both succeeded and the real software state stayed daily / healthy.
+
 ## 0.2.0-rc.2-env10 — 2026-12-27 安全修正10
 
 这一版修复“点继续恢复后一直提示区域格式还没恢复”的问题。安装包：`环境特征对齐器_安全修正版10.exe`，SHA-256：`302EB68B2DB4BE0EE9A2701CAA56559769D1DC7062E4A7DAD28D0DE63ED13F4D`（25,975,856 字节）。

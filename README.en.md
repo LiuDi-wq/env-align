@@ -47,7 +47,7 @@ It is **not a VPN**: it does not provide, switch, or change proxies or your egre
 
 Download the versioned installer from GitHub Releases and compare its SHA-256 with the checksum in the release notes.
 
-This source snapshot corresponds to a modified 0.2.0-rc.2 (Security Revision 10, 2026-12-27): the installer SHA-256 is `302EB68B2DB4BE0EE9A2701CAA56559769D1DC7062E4A7DAD28D0DE63ED13F4D`. That build is signed with a **local self-signed certificate**. It is not publicly trusted; use the official SignPath-signed release when available.
+This source snapshot corresponds to a modified 0.2.0-rc.2 (Security Revision 11, 2026-12-27): the installer SHA-256 is `A5BF42D369B68489ABC9531AD86D70BFC16B031D66F00275D65AE8289114E293`. That build is signed with a **local self-signed certificate**. It is not publicly trusted; use the official SignPath-signed release when available.
 
 ## Repository layout
 

@@ -12,7 +12,7 @@ import { crc32, deflateRawSync } from "zlib";
 import { defaultPersistRoot } from "./chunk-FWUSOEWI.js";
 import { readHistory } from "./chunk-ZQINTBLD.js";
 
-export const BUILD = Object.freeze({ version: "0.2.0-rc.2", build: "安全修正10", date: "2026-12-27" });
+export const BUILD = Object.freeze({ version: "0.2.0-rc.2", build: "安全修正11", date: "2026-12-27" });
 const APP_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const LOG_LIMIT = 256 * 1024;
 const OPERATIONS_LOG = "operations.log";
