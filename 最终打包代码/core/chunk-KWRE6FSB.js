@@ -63,7 +63,7 @@ import { mkdir as mkdir2, readFile as readFile2, rename as rename2, writeFile as
 import { fileURLToPath } from "url";
 
 // src/gui/index.html
-var gui_default = '<!DOCTYPE html>\r\n<html lang="zh-CN">\r\n<head>\r\n<meta charset="UTF-8">\r\n<meta name="viewport" content="width=device-width, initial-scale=1.0">\r\n<title>环境特征对齐器</title>\r\n<link rel="preload" href="/assets/fonts/envalign-noto-sans-sc.woff2" as="font" type="font/woff2" crossorigin>\r\n<link rel="stylesheet" href="/assets/gui/app.css">\r\n</head>\r\n<body>\r\n<div class="container">\r\n  <header>\r\n    <h1><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5l-8-3Zm0 3.1 5 1.9v4c0 3.5-2.2 6.9-5 8-2.8-1.1-5-4.5-5-8V7l5-1.9Z"/></svg> 环境特征对齐器</h1>\r\n    <button class="btn btn-refresh btn-small" id="btnGuide">使用引导</button>\r\n    <button class="btn btn-problem btn-small" id="btnProblem">遇到问题？有想法？</button>\r\n    <button class="btn btn-off btn-small" id="btnFeedbackFolder">打开反馈文件夹</button> <button class="btn btn-off btn-small" id="btnTheme">暗色</button> <label class="switch-row" id="helpRow"><input type="checkbox" role="switch" id="helpSwitch" checked><span class="switch" aria-hidden="true"></span><span id="helpText">问号说明：开</span></label> <button type="button" class="help" data-help="header" aria-label="说明" aria-expanded="false">?</button>\r\n  </header>\r\n  <div class="status-bar" role="status" aria-live="polite" aria-label="环境状态">\r\n    <div class="status-dot" id="statusDot"></div>\r\n    <span id="statusText">检测中...</span>\r\n    <label class="switch-row" id="remindRow"><input type="checkbox" role="switch" id="remindSwitch"><span class="switch" aria-hidden="true"></span><span id="remindText">提醒还原：开</span></label>\r\n    <label class="switch-row" id="backgroundRow" hidden><input type="checkbox" role="switch" id="backgroundSwitch"><span class="switch" aria-hidden="true"></span><span id="backgroundText">点 × 直接关闭</span></label><button type="button" class="help" data-help="switches" aria-label="说明" aria-expanded="false">?</button>\r\n  </div>\r\n\r\n  <!-- 对齐流卡片 -->\r\n  <div class="fix-card" id="fixCard">\r\n    <h3 id="fixTitle">对齐进行中…</h3>\r\n    <div id="progressBox" hidden>\r\n      <div class="tube" id="progressTube" role="progressbar" aria-label="进度" aria-valuemin="0" aria-valuemax="100"><div class="tube-fill" id="progressFill"></div></div>\r\n      <p id="progressText"></p>\r\n      <p id="progressStuck" class="progress-stuck" role="alert" hidden></p>\r\n      <p id="scanResult" class="scan-result" role="status" hidden></p>\r\n    </div>\r\n    <div id="stepList"></div>\r\n    <div class="sum-bar" id="sumBar"></div>\r\n    <div class="browser-hint" id="browserHint"></div>\r\n<div class="signals fonts-panel" id="fontsPanel">\r\n  <p id="fontsStatus"></p>\r\n  <div class="inline-actions">\r\n    <button class="btn" id="btnFontsRestore"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v3H4V5Zm2 5h12v3H6v-3Zm3 5h6v3H9v-3Z"/></svg> 还原中文字体</button><button type="button" class="help" data-help="fonts" aria-label="说明" aria-expanded="false">?</button>\r\n  </div>\r\n</div>\r\n  </div>\r\n\r\n  <!-- 检测流卡片 -->\r\n  <div class="detect-card" id="detectCard">\r\n    <h3 id="detectTitle">检测进行中…</h3>\r\n    <div id="detectList"></div>\r\n  </div>\r\n\r\n  <div id="content"><div class="loading"><div class="spinner"></div><p>正在打开...</p></div></div>\r\n\r\n  <!-- 最近操作面板 -->\r\n  <details class="history-panel" id="historyPanel">\r\n    <summary><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5a7 7 0 1 1-6.7 5H3l3-3 3 3H7.3A5 5 0 1 0 12 7V5Zm-1 3h2v4l3 2-1 1-4-2.7V8Z"/></svg> 最近操作</summary>\r\n    <div id="historyList"></div>\r\n  </details>\r\n</div>\r\n<div class="toast" id="toast" role="status" aria-live="polite" aria-label="通知"></div>\r\n<script type="module" src="/assets/gui/app.js"></script>\r\n</body>\r\n</html>\r\n';
+var gui_default = '<!DOCTYPE html>\r\n<html lang="zh-CN">\r\n<head>\r\n<meta charset="UTF-8">\r\n<meta name="viewport" content="width=device-width, initial-scale=1.0">\r\n<title>环境特征对齐器</title>\r\n<link rel="stylesheet" href="/assets/gui/app.css">\r\n</head>\r\n<body>\r\n<div class="container">\r\n  <header>\r\n    <h1><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5l-8-3Zm0 3.1 5 1.9v4c0 3.5-2.2 6.9-5 8-2.8-1.1-5-4.5-5-8V7l5-1.9Z"/></svg> 环境特征对齐器</h1>\r\n    <button class="btn btn-refresh btn-small" id="btnGuide">使用引导</button>\r\n    <button class="btn btn-problem btn-small" id="btnProblem">遇到问题？有想法？</button>\r\n    <button class="btn btn-off btn-small" id="btnFeedbackFolder">打开反馈文件夹</button> <button class="btn btn-off btn-small" id="btnTheme">暗色</button> <label class="switch-row" id="helpRow"><input type="checkbox" role="switch" id="helpSwitch" checked><span class="switch" aria-hidden="true"></span><span id="helpText">问号说明：开</span></label> <button type="button" class="help" data-help="header" aria-label="说明" aria-expanded="false">?</button>\r\n  </header>\r\n  <div class="status-bar" role="status" aria-live="polite" aria-label="环境状态">\r\n    <div class="status-dot" id="statusDot"></div>\r\n    <span id="statusText">检测中...</span>\r\n    <label class="switch-row" id="remindRow"><input type="checkbox" role="switch" id="remindSwitch"><span class="switch" aria-hidden="true"></span><span id="remindText">提醒还原：开</span></label>\r\n    <label class="switch-row" id="backgroundRow" hidden><input type="checkbox" role="switch" id="backgroundSwitch"><span class="switch" aria-hidden="true"></span><span id="backgroundText">点 × 直接关闭</span></label><button type="button" class="help" data-help="switches" aria-label="说明" aria-expanded="false">?</button>\r\n  </div>\r\n\r\n  <!-- 对齐流卡片 -->\r\n  <div class="fix-card" id="fixCard">\r\n    <h3 id="fixTitle">对齐进行中…</h3>\r\n    <div id="progressBox" hidden>\r\n      <div class="tube" id="progressTube" role="progressbar" aria-label="进度" aria-valuemin="0" aria-valuemax="100"><div class="tube-fill" id="progressFill"></div></div>\r\n      <p id="progressText"></p>\r\n      <p id="progressStuck" class="progress-stuck" role="alert" hidden></p>\r\n      <p id="scanResult" class="scan-result" role="status" hidden></p>\r\n    </div>\r\n    <div id="stepList"></div>\r\n    <div class="sum-bar" id="sumBar"></div>\r\n    <div class="browser-hint" id="browserHint"></div>\r\n<div class="signals fonts-panel" id="fontsPanel">\r\n  <p id="fontsStatus"></p>\r\n  <div class="inline-actions">\r\n    <button class="btn" id="btnFontsRestore"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v3H4V5Zm2 5h12v3H6v-3Zm3 5h6v3H9v-3Z"/></svg> 还原中文字体</button><button type="button" class="help" data-help="fonts" aria-label="说明" aria-expanded="false">?</button>\r\n  </div>\r\n</div>\r\n  </div>\r\n\r\n  <!-- 检测流卡片 -->\r\n  <div class="detect-card" id="detectCard">\r\n    <h3 id="detectTitle">检测进行中…</h3>\r\n    <div id="detectList"></div>\r\n  </div>\r\n\r\n  <div id="content"><div class="loading"><div class="spinner"></div><p>正在打开...</p></div></div>\r\n\r\n  <!-- 最近操作面板 -->\r\n  <details class="history-panel" id="historyPanel">\r\n    <summary><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5a7 7 0 1 1-6.7 5H3l3-3 3 3H7.3A5 5 0 1 0 12 7V5Zm-1 3h2v4l3 2-1 1-4-2.7V8Z"/></svg> 最近操作</summary>\r\n    <div id="historyList"></div>\r\n  </details>\r\n</div>\r\n<div class="toast" id="toast" role="status" aria-live="polite" aria-label="通知"></div>\r\n<script type="module" src="/assets/gui/app.js"></script>\r\n</body>\r\n</html>\r\n';
 
 // src/gui/session.ts
 import { randomBytes, timingSafeEqual } from "crypto";
@@ -697,7 +697,9 @@ function sendJson(res, data, status = 200) {
   res.end(JSON.stringify(data));
 }
 async function serveHtml(res) {
-  const dark = await readTemplates().then((book) => book.dark, () => false);
+  // 首屏只需要主题。损坏文件的处理留给串行模板接口，以便告知用户。
+  const dark = await readFile2(join(templatesFolder(), "list.json"), "utf8")
+    .then(text => JSON.parse(text)?.dark === true).catch(() => false);
   res.writeHead(200, {
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": "no-store",
@@ -705,7 +707,7 @@ async function serveHtml(res) {
   });
   res.end(dark ? gui_default.replace("<html ", '<html data-theme="dark" ') : gui_default);
 }
-function createGuiOrchestrator(createRuntime, ipIntelFetcher) {
+function createGuiOrchestrator(createRuntime, ipIntelFetcher, browserPolicies) {
   const clients = /* @__PURE__ */ new Set();
   const MAX_SSE_CLIENTS = 16;
   let busy = false;
@@ -782,6 +784,7 @@ function createGuiOrchestrator(createRuntime, ipIntelFetcher) {
     },
     getRuntime,
     ipIntelFetcher,
+    browserPolicies,
     markPendingRecheckIfKnown: () => {
       if (lastDetectScore !== null) pendingRecheck = lastDetectScore;
     },
@@ -829,7 +832,9 @@ async function runPersistStep(orchestrator, res, step) {
       fail: outcome.failed ? 1 : 0,
       rolledBack: outcome.rolledBack,
       fatal: outcome.fatal,
-      ...outcome.degraded ? { degraded: outcome.degraded } : {}
+      ...outcome.degraded ? { degraded: outcome.degraded } : {},
+      ...outcome.notice ? { notice: outcome.notice } : {},
+      ...outcome.browserChanges ? { browserChanges: outcome.browserChanges } : {}
     };
     if (step.historyName) void recordFixSummary(step.historyName, summary);
     orchestrator.broadcast(summary);
@@ -849,9 +854,17 @@ async function requestedTarget(orchestrator, url) {
   const requestedLevel = url.searchParams.get("level") ?? void 0;
   const runtime = await orchestrator.getRuntime();
   const status = await runtime.status();
+  if(url.searchParams.has("follow")){
+    if(requestedRegion!=="auto"||!status.target||status.health!=="healthy")throw Error("当前配置不能自动跟随");
+    const intel=await orchestrator.ipIntelFetcher();
+    const region=autoRegionFromIp(intel);
+    if(!region || !intel.ip || intel.multiSourceConsistent===false || region.code!==url.searchParams.get("follow"))
+      throw Error("出口地区没有确认，未修改设置");
+    return {...status.target,region:region.code};
+  }
   if (requestedRegion === "auto") {
     const ipIntel = await orchestrator.ipIntelFetcher();
-    const auto = autoRegionFromIp(ipIntel);
+    const auto = ipIntel?.ip && ipIntel.multiSourceConsistent!==false && autoRegionFromIp(ipIntel);
     if (!auto) throw new Error(ipIntel ? `当前出口 ${ipIntel.country || "未知"} / ${ipIntel.timezone || "未知时区"} 没有匹配的内置对齐范式，请手动选择目标地区` : "无法获取出口 IP 信息，不能自动选择目标地区，请手动选择");
     requestedRegion = auto.code;
   }
@@ -874,6 +887,212 @@ async function handlePreview(orchestrator, res, url) {
     sendJson(res, { error: "preview_failed", message: error instanceof Error ? error.message : String(error) }, 400);
   }
 }
+const BROWSER_OPTIONS_FILE = "browser-options.json";
+const BROWSER_IDS = ["firefox","brave","chrome","edge"];
+let browserOptionsQueue = Promise.resolve();
+async function inspectBrowserOptions(orchestrator) {
+  const adapters=orchestrator.browserPolicies;
+  const runtime=await orchestrator.getRuntime();
+  const chromium=typeof runtime.chromiumStatus==="function";
+  const [installed,owned]=chromium ? await Promise.all([
+    findPreviewBrowsers(),runtime.chromiumStatus()
+  ]) : [[],{}];
+  const availability = await Promise.all(BROWSER_IDS.map(async id=>{
+    if (id==="chrome" || id==="edge") {
+      return [id,chromium && installed.some(name=>name.toLowerCase()===id),!!owned[id]];
+    }
+    const adapter = adapters?.[id];
+    if (!adapter) return [id,false,false];
+    const checks = await Promise.allSettled([
+      adapter.available?.() ?? true, adapter.hasRestore?.() ?? false
+    ]);
+    return [id,checks[0].status==="fulfilled" && checks[0].value===true,checks[1].status==="fulfilled" && checks[1].value===true];
+  }));
+  const configurable = availability.filter(([,canSet])=>canSet).map(([id])=>id);
+  const canRestoreByBrowser = Object.fromEntries(availability.map(([id,,canRestore])=>[id,canRestore]));
+  const webAvailable = configurable.includes("brave") && !!adapters?.brave?.web;
+  const webRecoverable = await Promise.resolve(adapters?.brave?.web?.hasRestore?.()).catch(()=>false);
+  const braveUiRecoverable = canRestoreByBrowser.brave;
+  const firefoxUiRecoverable = canRestoreByBrowser.firefox;
+  const firefoxWebRecoverable = await Promise.resolve(adapters?.firefox?.web?.hasRestore?.()).catch(()=>false);
+  const rtcByBrowser = Object.fromEntries(await Promise.all(BROWSER_IDS.map(async id=>{
+    const rtc = adapters?.[id]?.webrtc;
+    return [id,{available:configurable.includes(id) && !!rtc,
+      canRestore:!!await Promise.resolve(rtc?.hasRestore?.()).catch(()=>false)}];
+  })));
+  canRestoreByBrowser.firefox ||= !!firefoxWebRecoverable || rtcByBrowser.firefox.canRestore;
+  canRestoreByBrowser.brave = braveUiRecoverable || !!webRecoverable || rtcByBrowser.brave.canRestore;
+  const chromiumWeb = Object.fromEntries(await Promise.all(["chrome","edge"].map(async id=>{
+    const web = adapters?.[id]?.web;
+    const canRestore = !!await Promise.resolve(web?.hasRestore?.()).catch(()=>false);
+    canRestoreByBrowser[id] ||= canRestore || rtcByBrowser[id].canRestore;
+    return [id,{available:configurable.includes(id) && !!web,canRestore}];
+  })));
+  const path = join(templatesFolder(), BROWSER_OPTIONS_FILE);
+  let raw={};
+  try {
+    raw=JSON.parse(await readFile2(path,"utf8"));
+    if(!raw || typeof raw.firefox!=="boolean" || BROWSER_IDS.some(id=>
+        raw[id]!==undefined && typeof raw[id]!=="boolean") ||
+       (raw.braveWebTrial!==undefined && typeof raw.braveWebTrial!=="boolean")) {
+      throw Error("浏览器开关文件损坏，暂未应用浏览器设置");
+    }
+  } catch (error) {
+    if(error.code!=="ENOENT") throw error;
+  }
+  const replacements = {firefox:raw.replacement ?? null,brave:raw.braveReplacement ?? null};
+  if (Object.values(replacements).some(chosen=>chosen!==null && (typeof chosen!=="string" || !/^[a-f0-9]{64}$/.test(chosen)))) {
+    throw Error("浏览器的替换选择无效");
+  }
+  return {
+    configurable, enabled:Object.fromEntries(BROWSER_IDS.map(id=>[id,raw[id] ?? true])),
+    canRestoreByBrowser, replacements,
+    braveWeb:{ available:webAvailable, enabled:raw.braveWebTrial===true, canRestore:!!webRecoverable },
+    braveUiRecoverable, firefoxUiRecoverable, rtcByBrowser, chromiumWeb,
+    firefoxWeb:{available:configurable.includes("firefox") && !!adapters?.firefox?.web, canRestore:!!firefoxWebRecoverable}
+  };
+}
+async function handleBrowserOptions(orchestrator, method, res, url) {
+  try {
+    const adapters = orchestrator.browserPolicies;
+    const runtime = await orchestrator.getRuntime();
+    if (method==="GET" && url.searchParams.get("action")==="restore-preview") {
+      if (refuseWhileFixing(orchestrator,res)) return;
+      const id=url.searchParams.get("browser");
+      const adapter=adapters?.[id];
+      if (!adapter?.forcePreview) return sendJson(res,{conflict:null});
+      const preview=await adapter.forcePreview();
+      return sendJson(res,{conflict:preview?.revision ? preview : null});
+    }
+    if (method === "POST") {
+      if (refuseWhileFixing(orchestrator, res)) return;
+      const id = url.searchParams.get("browser");
+      const enabled = url.searchParams.get("enabled");
+      const action = url.searchParams.get("action");
+      const revision = url.searchParams.get("revision");
+      const item = url.searchParams.get("item");
+      const nativeChromium = (id==="chrome" || id==="edge") && typeof runtime.restoreChromium==="function";
+      if (!BROWSER_IDS.includes(id) || (!adapters?.[id] && !nativeChromium)) {
+        return sendJson(res, {message:"这个浏览器暂不可用"},400);
+      }
+      if (action === "restore-anyway") {
+        const adapter=adapters?.[id];
+        if(!adapter?.forceRestore || !revision || !/^[a-f0-9]{64}$/.test(revision)) {
+          return sendJson(res,{message:"单项还原确认已失效"},400);
+        }
+        if(!orchestrator.tryAcquireLock(res,"fix"))return;
+        try {
+          const outcome=await adapter.forceRestore(revision);
+          return sendJson(res,{outcome});
+        } finally {orchestrator.releaseLock();}
+      }
+      if (action === "restore") {
+        if (!orchestrator.tryAcquireLock(res, "fix")) return;
+        try {
+          const extra = await runBrowserChanges(orchestrator, "restore", undefined, id, item);
+          const native = nativeChromium && !["web","webrtc"].includes(item)
+            ? [{id,...await runtime.restoreChromium(id)}] : [];
+          const browserChanges = [...native,...(extra ?? [])];
+          return sendJson(res, {...await inspectBrowserOptions(orchestrator), browserChanges});
+        } finally { orchestrator.releaseLock(); }
+      }
+      const webTrial = action==="try-web" || action==="cancel-web";
+      if (webTrial && (id!=="brave" || !adapters.brave.web)) {
+        return sendJson(res,{message:"网页语言这一项暂不可用"},400);
+      }
+      if (!webTrial && (action === "replace" ? nativeChromium || !revision || !/^[a-f0-9]{64}$/.test(revision)
+        : action === "keep" ? false : enabled !== "1" && enabled !== "0")) {
+        return sendJson(res, {message:"浏览器选择无效"},400);
+      }
+      const save = browserOptionsQueue.then(async () => {
+        const options = await inspectBrowserOptions(orchestrator);
+        if (!options.configurable.includes(id)) throw Error("没有找到这个浏览器");
+        if (enabled!==null) options.enabled[id]=enabled==="1";
+        if (action==="replace" || action==="keep") options.replacements[id]=action==="replace" ? revision : null;
+        await writeTemplateFile(BROWSER_OPTIONS_FILE,{
+          ...options.enabled,replacement:options.replacements.firefox,braveReplacement:options.replacements.brave,
+          braveWebTrial:webTrial ? action==="try-web" : options.braveWeb.enabled
+        });
+      });
+      browserOptionsQueue = save.catch(() => {});
+      await save;
+    }
+    await browserOptionsQueue;
+    sendJson(res, await inspectBrowserOptions(orchestrator));
+  } catch (error) {
+    sendJson(res, {message:error.message},400);
+  }
+}
+async function readTemplateBrowsers(adapters) {
+  const values={};
+  await Promise.all(BROWSER_IDS.map(async id=>{
+    const adapter=adapters?.[id];
+    if(!adapter)return;
+    try{
+      if(adapter.available && !await adapter.available())return;
+      if(adapter.snapshotItems){
+        const items=await adapter.snapshotItems();
+        for(const [k,v] of Object.entries(items))values[id+"."+k]=v;
+        return;
+      }
+      for(const [k,service] of [["application_locale",adapter],["accept_language",adapter.web],["webrtc",adapter.webrtc]]){
+        const value=await service?.snapshot?.();
+        if(value!==undefined)values[id+"."+k]=value;
+      }
+    }catch{} // Absent values default to transaction originals, never an instruction to clear.
+  }));
+  return values;
+}
+async function runBrowserChanges(orchestrator, method, target, only, onlyItem, plan={}) {
+  const adapters = orchestrator.browserPolicies;
+  if (!adapters || method === "apply" && target.mode === "custom" && !target.steps.includes("browser_policies")) return undefined;
+  const ids = only ? [only] : BROWSER_IDS;
+  let options;
+  if (method === "apply") {
+    await browserOptionsQueue;
+    try {
+      options = await inspectBrowserOptions(orchestrator);
+    } catch {
+      return ids.filter(id=>adapters[id]).map(id=>({id,state:"failed_unsure",reason:"无法读取浏览器设置选择"}));
+    }
+  }
+  const results = await Promise.all(ids.map(async id=>{
+    const adapter=adapters[id];
+    if (!adapter) return null;
+    const one = async (id, service, item) => {
+      if(!service?.[method]) return null;
+      try {
+        const result=method==="apply" ? await service.apply(target,item ? null : options.replacements[id])
+          : await service.restore(plan[id+"."+(item==="web"?"accept_language":item??"application_locale")]);
+        return (!only || !onlyItem) && result.state==="nothing_to_restore" ? null : {id,...(item ? {item} : {}),...result};
+      } catch {
+        return {id,...(item ? {item} : {}),state:"failed_unsure"};
+      }
+    };
+    try {
+      if (method==="apply") {
+        if(!options.configurable.includes(id)) return null;
+        if(!options.enabled[id]) return {id,state:"disabled"};
+        const ui=await one(id,adapter);
+        const web=id!=="brave" || options.braveWeb.enabled ? await one(id,adapter.web,"web") : null;
+        const rtc=await one(id,adapter.webrtc,"webrtc");
+        return [ui,web,rtc];
+      }
+      const rtc=!onlyItem || onlyItem==="webrtc" ? await one(id,adapter.webrtc,"webrtc") : null;
+      const web=!onlyItem || onlyItem==="web" ? await one(id,adapter.web,"web") : null;
+      const ui=onlyItem==="web" || onlyItem==="webrtc" ? null : await one(id,adapter);
+      return [ui,web,rtc];
+    } catch {
+      return {id,state:"failed_unsure"};
+    }
+  }));
+  const changes = results.flat().filter(Boolean);
+  return changes.length ? changes : undefined;
+}
+
+
+
+
 async function handleFixOn(orchestrator, res, url) {
   const requestedRegion = url.searchParams.get("region");
   if (requestedRegion !== null && requestedRegion !== "auto") parseRegionCode(requestedRegion, "explicit");
@@ -885,15 +1104,31 @@ async function handleFixOn(orchestrator, res, url) {
       return { name: `切换到 ${target.mode} / ${target.region}`, target };
     },
     execute: async ({ target }) => {
-      const result = await (await orchestrator.getRuntime()).protect(target, { confirmedOriginals: url.searchParams.get("confirm") === "1", replaceStaleBackup: url.searchParams.get("replace") === "1" });
+      const followFrom=url.searchParams.has("follow")?JSON.parse(url.searchParams.get("from")):undefined;
+      if(url.searchParams.has("follow")&&!followFrom)throw Error("跟随缺少原配置");
+      const runtime = await orchestrator.getRuntime();
+      let chromiumBrowserIds;
+      if (typeof runtime.chromiumStatus==="function") {
+        try {
+          await browserOptionsQueue;
+          const options=await inspectBrowserOptions(orchestrator);
+          chromiumBrowserIds=["chrome","edge"].filter(id=>options.configurable.includes(id) && options.enabled[id]);
+        } catch {
+          chromiumBrowserIds=[];
+        }
+      }
+      const chromiumModernIds = (chromiumBrowserIds ?? []).filter(id=>orchestrator.browserPolicies?.[id]?.webrtc);
+      const result = await runtime.protect(target, { chromiumBrowserIds,chromiumModernIds,followFrom,profileRevision:url.searchParams.get("revision")||undefined,confirmedOriginals: url.searchParams.get("confirm") === "1", replaceStaleBackup: url.searchParams.get("replace") === "1" });
       const failed = result.kind === "compensated" || result.kind === "recovery_required";
       const degraded = result.kind === "degraded" ? result.degraded.map((reason) => reason.slot) : void 0;
+      const browserChanges = failed ? undefined : await runBrowserChanges(orchestrator, "apply", target);
       return {
         failed,
         rolledBack: result.kind === "compensated",
         fatal: result.kind === "recovery_required",
-        ...failed ? { error: result.kind === "compensated" ? "没有改成功，设置已全部退回" : "没有改完，请点“继续恢复”" } : {},
-        ...degraded ? { degraded } : {}
+        ...failed ? { error: result.kind === "compensated" ? result.notice === void 0 ? "没有改成功，设置已全部退回" : `没有改成功，设置已退回。${result.notice}` : "没有改完，请点“继续恢复”" } : {},
+        ...degraded ? { degraded } : {},
+        browserChanges
       };
     },
     onSuccess: () => {
@@ -966,10 +1201,15 @@ async function readTemplates() {
   }
   let broken = false;
   const templates = [];
-  for (const file of files) {
-    const item = await readTemplateFile(file, validTemplate);
+  // 每批并发读取，按原文件顺序去重。限制同时打开的文件数。
+  for (let i = 0; i < files.length; i += 8) {
+    const batch = files.slice(i, i + 8);
+    const items = await Promise.all(batch.map(file => readTemplateFile(file, validTemplate)));
+    for (const [j, item] of items.entries()) {
+      const file = batch[j];
     if (item === "broken") broken = true;
     else if (item !== null && !templates.some((old) => sameName(old.name, item.name))) templates.push({ name: item.name, items: item.items, file });
+    }
   }
   const list = await readTemplateFile("list.json", (value) => typeof value === "object" && value !== null && !Array.isArray(value));
   if (list === "broken") broken = true;
@@ -1064,12 +1304,16 @@ async function handleFixOff(orchestrator, res, url) {
     historyName: "persist-off",
     prepare: async () => ({ name: "还原日常配置" }),
     execute: async () => {
-      const result = await (await orchestrator.getRuntime()).restore({ keepUserChanges: url.searchParams.get("mine") !== "discard" });
+      let browserPlan;
+      const result = await (await orchestrator.getRuntime()).restore({ onBrowserPlan:plan=>{browserPlan=plan}, keepUserChanges: url.searchParams.get("mine") !== "discard",profileRevision:url.searchParams.get("revision")||undefined,transactionOnly:url.searchParams.get("backup")==="1" });
       const failed = result.kind === "recovery_required";
+      const browserChanges = failed ? undefined : await runBrowserChanges(orchestrator, "restore",undefined,undefined,undefined,browserPlan);
       return {
         failed,
         rolledBack: false,
         fatal: failed,
+        notice: result.notice,
+        browserChanges,
         ...failed ? { error: `这些还没还原：${describeFailedSteps(result.failed)}。这不正常，是软件出了毛病。请点“继续恢复”；还不行，就点“遇到问题？有想法？”反馈` } : {}
       };
     },
@@ -1088,6 +1332,7 @@ async function handleRecover(orchestrator, res) {
         failed,
         rolledBack: false,
         fatal: failed,
+        notice: result.notice,
         ...failed ? { error: `这些还没恢复：${describeFailedSteps(result.failed)}。这不正常，是软件出了毛病。请重启电脑，再点一次“继续恢复”；还不行，就点“遇到问题？有想法？”反馈` } : {}
       };
     }
@@ -1158,8 +1403,11 @@ async function handleReminder(orchestrator, res) {
   }
   sendJson(res, { due, days });
 }
-let cachedIsAdmin = undefined;
+let cachedIsAdmin, adminPending;
 function checkIsAdmin() {
+  return adminPending ??= readAdmin().finally(() => { adminPending = undefined; });
+}
+function readAdmin() {
   if (cachedIsAdmin !== undefined) return Promise.resolve(cachedIsAdmin);
   return new Promise((resolve) => {
     const child = spawn("powershell.exe", [
@@ -1176,18 +1424,19 @@ function checkIsAdmin() {
     });
   });
 }
-async function handleStatus(orchestrator, res) {
+async function handleStatus(orchestrator, res, fast = false) {
   // 前后各看一次：读的过程中开始或结束的操作也算进行中
   const before = orchestrator.busyKind();
-  const status = await (await orchestrator.getRuntime()).status();
-  sendJson(res, { ...status, isAdmin: await checkIsAdmin(), busy: before || orchestrator.busyKind(), ...before ? {} : { unfinished: await unfinishedSteps(status) } });
+  const [status, isAdmin] = await Promise.all([orchestrator.getRuntime().then(runtime => runtime.status()), fast ? cachedIsAdmin : checkIsAdmin()]);
+  const unfinished = before ? {} : { unfinished: await unfinishedSteps(status) };
+  sendJson(res, { ...status, isAdmin, busy: before || orchestrator.busyKind(), ...unfinished });
 }
 async function handleIpNow(orchestrator, res) {
   let ipIntel = null;
   try { ipIntel = await orchestrator.ipIntelFetcher(); } catch {}
   if (!ipIntel) { sendJson(res, { ok: false, ip: null, country: null, timezone: null, region: null }); return; }
   const matched = autoRegionFromIp(ipIntel);
-  sendJson(res, { ok: true, ip: ipIntel.ip || null, country: ipIntel.country || null, timezone: ipIntel.timezone || null, region: matched ? matched.code : null });
+  sendJson(res, { ok: true, consistent:ipIntel.multiSourceConsistent!==false, ip: ipIntel.ip || null, country: ipIntel.country || null, timezone: ipIntel.timezone || null, region: matched ? matched.code : null });
 }
 var NODE_CHECK_URLS = Object.freeze({
   ipinfo: "https://ipinfo.io/",
@@ -1411,8 +1660,18 @@ function createDiagnostics(orchestrator) {
     }
   };
 }
+import { createInstalledFirefoxAdapter } from "./firefox-platform.mjs";
+import { createInstalledBraveAdapter } from "./brave-platform.mjs";
+import { findPreviewBrowsers } from "./chunk-ZQINTBLD.js";
+import { createChromiumModernPolicies } from "./chromium-modern-policies.mjs";
 function startGuiServer(port = 3456, dependencies) {
-  const orchestrator = createGuiOrchestrator(dependencies?.createRuntime ?? createPersistRuntime, dependencies?.ipIntelFetcher ?? fetchIpIntelligence);
+  const supplied = dependencies && Object.hasOwn(dependencies,"browserPolicies");
+  const candidate = supplied ? dependencies.browserPolicies
+    : dependencies?.createRuntime || process.platform !== "win32" ? undefined
+      : {firefox:createInstalledFirefoxAdapter(),brave:createInstalledBraveAdapter(),
+          chrome:createChromiumModernPolicies("chrome"),edge:createChromiumModernPolicies("edge")};
+  const browserPolicies = typeof candidate?.apply === "function" ? {firefox:candidate} : candidate;
+  const orchestrator = createGuiOrchestrator(dependencies?.createRuntime ?? createPersistRuntime, dependencies?.ipIntelFetcher ?? fetchIpIntelligence, browserPolicies);
   const session = dependencies?.session ?? new GuiSession();
   const diagnostics = createDiagnostics(orchestrator);
   const server = http.createServer(async (req, res) => {
@@ -1471,7 +1730,9 @@ function startGuiServer(port = 3456, dependencies) {
 
 `);
       } else if (method === "GET" && url.pathname === "/api/status") {
-        await handleStatus(orchestrator, res);
+        await handleStatus(orchestrator, res, url.searchParams.get("initial") === "1");
+      } else if (method === "GET" && url.pathname === "/api/admin-status") {
+        sendJson(res, { isAdmin: await checkIsAdmin() });
       } else if (method === "GET" && url.pathname === "/api/ip-now") {
         await handleIpNow(orchestrator, res);
       } else if (method === "POST" && url.pathname === "/api/node-check/open") {
@@ -1500,6 +1761,14 @@ function startGuiServer(port = 3456, dependencies) {
         handleRegions(res);
       } else if ((method === "GET" || method === "POST") && url.pathname === "/api/templates") {
         await handleTemplates(res, method, url);
+      } else if (method === "POST" && url.pathname === "/api/profiles") {
+        if(refuseWhileFixing(orchestrator,res))return;
+        try {
+          const data=await readSmallJson(req);
+          sendJson(res,await (await orchestrator.getRuntime()).profiles(data,()=>readTemplateBrowsers(orchestrator.browserPolicies)));
+        }catch(err){sendJson(res,{message:err.message||"读取初始模板失败"},400)}
+      } else if ((method === "GET" || method === "POST") && url.pathname === "/api/browsers") {
+        await handleBrowserOptions(orchestrator, method, res, url);
       } else if (method === "GET" && url.pathname === "/api/fix/preview") {
         await handlePreview(orchestrator, res, url);
       } else if (method === "GET" && url.pathname === "/api/fix/precheck") {

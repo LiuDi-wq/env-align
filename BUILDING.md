@@ -6,7 +6,7 @@
 
 - 行为以 `最终打包代码/core` 和 `最终打包代码/assets/gui` 为准。
 - 不要只拿 `上游源码/src` 重新编译后当作本版本。
-- `最终打包代码/installer.iss` 是第 9 版实际使用的打包脚本，路径按构建目录调整。
+- `最终打包代码/installer.iss` 是 0.3.0 使用的打包脚本（包含可选的运行时压缩任务）；路径按构建目录调整。`最终打包代码/core/` 里除主打包文件外，还有 `firefox-*.mjs`、`brave-*.mjs`、`chromium-modern-policies.mjs`、`browser-policy-files.mjs` 等用于四浏览器对齐的模块，必须一并复制进 payload。
 
 ## 目录对应
 
@@ -40,7 +40,7 @@
    ISCC.exe installer.iss
    ```
    输出在 `output/`。安装器脚本里的输出名、版本说明和路径请按实际发布改。
-8. **给安装包签名**（发布用）。同样用 `signtool.exe sign ... output\环境特征对齐器_安全修正版9.exe`；正式提交签名走仓库的 SignPath 流程。签名后检查 `Get-AuthenticodeSignature` 的 `Status=Valid`，再把安装包上传为 Release 附件。
+8. **给安装包签名**（发布用）。同样用 `signtool.exe sign ... output\EnvAlign-Setup-v0.3.0.exe`；正式提交签名走仓库的 SignPath 流程。签名后检查 `Get-AuthenticodeSignature` 的 `Status=Valid`，再把安装包上传为 Release 附件。本项目目前只有本地自签证书，不是公共受信任签名。
 9. 运行程序检查：窗口能打开、“重新检测”正常，并在命令行运行 `envalign scan`，应报告“软件文件完好”。
 
 ## 现状限制

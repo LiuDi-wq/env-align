@@ -41,7 +41,7 @@ export function createPanelRenderer({ select, deviationOf, onDetectDone, onFontR
 
   function showDetectDone(response) {
     select("#detectTitle").textContent = "检测完成";
-    setTimeout(() => select("#detectCard").classList.remove("visible"), 1500);
+    select("#detectCard").classList.remove("visible");
     onDetectDone(response);
   }
 

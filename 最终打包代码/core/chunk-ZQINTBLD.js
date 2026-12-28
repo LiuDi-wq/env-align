@@ -6,8 +6,10 @@ import {
   TransactionJournalRepository,
   defaultPersistRoot,
   desiredBrowserPolicies,
+  getTargetRegion,
   statePaths
 } from "./chunk-FWUSOEWI.js";
+import { readModernChromiumPolicies } from "./chromium-modern-policies.mjs";
 
 // src/platform/browser.ts
 import { execFile } from "child_process";
@@ -264,14 +266,23 @@ var timezonePlugin = {
 };
 
 // src/detection/plugins/language.ts
+function localeTag(value) {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const tag = value.trim().split(".")[0].replaceAll("_", "-");
+  try { return Intl.getCanonicalLocales(tag)[0] ?? null; }
+  catch { return null; }
+}
 var languagePlugin = {
   id: "language",
   label: "语言环境变量",
   weight: 8,
   run: async (context) => {
     const [userLang, userLcAll] = await Promise.all([readUserEnvVar("LANG"), readUserEnvVar("LC_ALL")]);
-    const lang = userLang || userLcAll || process.env.LANG || process.env.LANGUAGE || process.env.LC_ALL || "unknown";
-    const isTarget2 = lang.includes(context.targetLang.split(".")[0] ?? "");
+    const expected = localeTag(context.targetLang);
+    const configured = [userLang, userLcAll].filter(Boolean);
+    const lang = "LANG：" + (userLang ?? "未读到") + "；LC_ALL：" + (userLcAll ?? "未读到");
+    const isTarget2 = configured.length > 0 && expected !== null &&
+      configured.every(value => localeTag(value) === expected);
     let score = 0;
     let risk = "low";
     if (!isTarget2) {
@@ -282,6 +293,7 @@ var languagePlugin = {
       id: "language",
       label: "语言环境变量",
       value: lang,
+      ...(!configured.length ? { unread: true } : {}),
       score,
       weight: 8,
       contribution: Math.round(score * 8),
@@ -297,8 +309,10 @@ var localePlugin = {
   label: "Intl Locale",
   weight: 12,
   run: async (context) => {
-    const locale = (await systemState()).locale || Intl.DateTimeFormat().resolvedOptions().locale;
-    const isTarget2 = locale.includes(context.targetLang.split("_")[0] ?? "");
+    const savedLocale = (await systemState()).locale;
+    const locale = savedLocale ?? (process.platform === "win32" ? null : Intl.DateTimeFormat().resolvedOptions().locale);
+    const expected = localeTag(context.targetLang);
+    const isTarget2 = locale !== null && expected !== null && localeTag(locale) === expected;
     let score = 0;
     let risk = "low";
     if (!isTarget2) {
@@ -307,8 +321,9 @@ var localePlugin = {
     }
     return {
       id: "locale",
-      label: "Intl Locale",
-      value: locale,
+      label: "区域格式",
+      value: locale ?? "未读到 Windows 区域格式",
+      ...(!locale ? { unread: true } : {}),
       score,
       weight: 12,
       contribution: Math.round(score * 12),
@@ -683,23 +698,49 @@ var proxyPlugin = {
 };
 
 // src/detection/plugins/win-region.ts
+async function readWindowsRegionPreferences() {
+  if (process.platform !== "win32") return { country: null, languages: [] };
+  const country = regQueryString("HKCU\\Control Panel\\International\\Geo", "Name");
+  const languages = execFileAsync("reg", [
+    "query", "HKCU\\Control Panel\\International\\User Profile", "/v", "Languages"
+  ], { encoding: "utf8", windowsHide: true, timeout: 3000 }).then(({stdout}) => {
+    const list = stdout.match(/REG_MULTI_SZ[ \t]+([^\r\n]+)/i)?.[1];
+    return list ? list.trim().split("\\0").map(localeTag).filter(Boolean) : [];
+  }, () => []);
+  return { country: await country, languages: await languages };
+}
+function sameRegionalLanguage(actual, desired) {
+  if (!actual || !desired) return false;
+  const a = new Intl.Locale(actual);
+  const d = new Intl.Locale(desired);
+  return a.language === d.language && a.region === d.region &&
+    a.maximize().script === d.maximize().script;
+}
 var winRegionPlugin = {
   id: "win-region",
-  label: "Windows 区域格式",
+  label: "国家或地区与首选语言",
   weight: 0,
-  run: async () => {
-    const localeName = (await systemState()).locale;
+  run: async (context) => {
+    const {country, languages} = await readWindowsRegionPreferences();
+    const expected = localeTag(context.targetLang);
+    const countryText = country
+      ? country + (context.targetCountry && country.toUpperCase() !== context.targetCountry ? "（目标 " + context.targetCountry + "）" : "")
+      : "没查到";
+    const languageIndex = languages.findIndex(tag => sameRegionalLanguage(tag, expected));
+    const languageText = languages.length
+      ? languages.join("、") + (languageIndex === 0 ? "" : languageIndex > 0 ? "（目标语言已在列表，非首选）" : "（目标语言不在列表）")
+      : "没查到";
     return {
       id: "win-region",
-      label: "Windows 区域格式",
-      value: localeName ?? "(无法读取)",
+      label: "国家或地区与首选语言",
+      value: "国家或地区：" + countryText + "；首选语言顺序：" + languageText,
       score: 0,
       weight: 0,
       contribution: 0,
       source: "system",
       risk: "low",
       informational: true,
-      ...(localeName ? {} : { unread: true })
+      ...(!country && !languages.length ? { unread: true } : {})
     };
   }
 };// src/detection/plugins/utc-offset.ts
@@ -731,36 +772,164 @@ var utcOffsetPlugin = {
 };
 // src/detection/plugins/browser-policy.ts
 var SLOT_LABELS = {
-  [BROWSER_POLICY_VALUE_NAMES.acceptLanguage]: "AcceptLanguage",
+  [BROWSER_POLICY_VALUE_NAMES.acceptLanguage]: "网页首选语言",
   [BROWSER_POLICY_VALUE_NAMES.webrtc]: "WebRTC 防泄漏",
   [BROWSER_POLICY_VALUE_NAMES.applicationLocale]: "ApplicationLocale"
 };
 var MANAGED_BROWSERS = ["chrome", "edge"];
+// Report installed candidates separately from the policies EnvAlign writes.
+const FIREFOX_LOCALE_PREF = "intl.locale.requested";
+const plainPolicyObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
+
+// Plan a single policy value. Reading or writing an installation is the caller's responsibility.
+function planFirefoxLocalePolicy(document, targetLang, replaceExisting = false) {
+  const target = localeTag(targetLang);
+  if (!target || !plainPolicyObject(document) ||
+      (Object.hasOwn(document, "policies") && !plainPolicyObject(document.policies))) {
+    return { state: "unread" };
+  }
+  const policies = document.policies ?? {};
+  if (Object.hasOwn(policies, "RequestedLocales")) {
+    return { state: "conflict", reason: "已有 RequestedLocales 策略" };
+  }
+  if (Object.hasOwn(policies, "Preferences") && !plainPolicyObject(policies.Preferences)) {
+    return { state: "unread" };
+  }
+  const preferences = policies.Preferences ?? {};
+  const present = Object.hasOwn(preferences, FIREFOX_LOCALE_PREF);
+  const original = preferences[FIREFOX_LOCALE_PREF];
+  const expected = { Value: target, Status: "default" };
+  if (sameFirefoxLocalePolicy(original, expected)) return { state: "unchanged" };
+  if (present && !replaceExisting) return { state: "conflict", reason: "已有界面语言策略", canReplace: true };
+  return {
+    state: "ready",
+    document: replaceFirefoxLocalePolicy(document, true, expected),
+    backup: { present, original, expected,
+      hadPolicies: Object.hasOwn(document, "policies"), hadPreferences: Object.hasOwn(policies, "Preferences") },
+  };
+}
+
+function sameFirefoxLocalePolicy(actual, expected) {
+  return plainPolicyObject(actual) && Object.keys(actual).length === 2 &&
+    actual.Value === expected.Value && actual.Status === expected.Status;
+}
+
+function replaceFirefoxLocalePolicy(document, present, value, backup) {
+  const preferences = { ...document.policies?.Preferences };
+  if (present) preferences[FIREFOX_LOCALE_PREF] = value;
+  else delete preferences[FIREFOX_LOCALE_PREF];
+  const policies = { ...document.policies };
+  if (Object.keys(preferences).length || backup?.hadPreferences) policies.Preferences = preferences;
+  else delete policies.Preferences;
+  const result = { ...document };
+  if (Object.keys(policies).length || backup?.hadPolicies) result.policies = policies;
+  else delete result.policies;
+  return result;
+}
+
+function restoreFirefoxLocalePolicy(document, backup) {
+  const current = document?.policies?.Preferences?.[FIREFOX_LOCALE_PREF];
+  if (!sameFirefoxLocalePolicy(current, backup.expected)) return { state: "kept" };
+  return { state: "restored", document: replaceFirefoxLocalePolicy(document, backup.present, backup.original, backup) };
+}
+
+
+
+function prepareFirefoxForcedRestore(document, backup) {
+  if (!plainPolicyObject(document) ||
+      (Object.hasOwn(document,"policies") && !plainPolicyObject(document.policies))) return null;
+  const policies=document.policies ?? {};
+  if (Object.hasOwn(policies,"RequestedLocales") ||
+      (Object.hasOwn(policies,"Preferences") && !plainPolicyObject(policies.Preferences))) return null;
+  const preferences=policies.Preferences ?? {};
+  const present=Object.hasOwn(preferences,FIREFOX_LOCALE_PREF);
+  const value=preferences[FIREFOX_LOCALE_PREF];
+  const label=(item,exists)=>{
+    if(!exists)return null;
+    if(typeof item==="string")return item;
+    if(plainPolicyObject(item) && typeof item.Value==="string")return item.Value;
+    return undefined;
+  };
+  const currentValue=label(value,present);
+  const originalValue=label(backup.original,backup.present);
+  if(currentValue===undefined || originalValue===undefined)return null;
+  if(present===backup.present && JSON.stringify(value)===JSON.stringify(backup.original))return null;
+  if(sameFirefoxLocalePolicy(value, backup.expected))return null;
+  return {
+    currentValue, originalValue,
+    current: {present,value},
+    document:replaceFirefoxLocalePolicy(document,backup.present,backup.original,backup)
+  };
+}
+
+async function findPreviewBrowsers() {
+  if (process.platform !== "win32") return [];
+  const roots = [process.env.ProgramFiles, process.env["ProgramFiles(x86)"], process.env.LOCALAPPDATA]
+    .filter(root => root && /^[a-z]:\\/i.test(root));
+  const candidates = [
+    { name: "Chrome", parts: ["Google", "Chrome", "Application", "chrome.exe"] },
+    { name: "Edge", parts: ["Microsoft", "Edge", "Application", "msedge.exe"] },
+    { name: "Firefox", parts: ["Mozilla Firefox", "firefox.exe"] },
+    { name: "Brave", parts: ["BraveSoftware", "Brave-Browser", "Application", "brave.exe"] }
+  ];
+  const results = await Promise.all(candidates.map(async ({ name, parts }) => {
+    const present = await Promise.all(roots.map(root =>
+      fs.stat(path.join(root, ...parts)).then(info => info.isFile(), () => false)));
+    return present.some(Boolean) ? name : null;
+  }));
+  return results.filter(Boolean);
+}
 var browserPolicyPlugin = {
   id: "browser-policy",
   label: "浏览器策略",
   weight: 18,
   run: async (context) => {
     const targets = desiredBrowserPolicies(context.targetLang);
-    const entries = await Promise.all(
-      MANAGED_BROWSERS.map(async (browser) => [browser, await readPolicyValues(browser)])
-    );
+    const installed = await findPreviewBrowsers();
+    const installedIds = installed.map(name=>name.toLowerCase());
+    const slotsToCheck = BROWSER_POLICY_SLOTS.filter(slot=>installedIds.includes(slot.browser));
+    const entries = await Promise.all(MANAGED_BROWSERS.filter(id=>installedIds.includes(id)).map(async id=>{
+      const [legacy,modern] = await Promise.all([readPolicyValues(id),readModernChromiumPolicies(id)]);
+      return [id,{...legacy,[BROWSER_POLICY_VALUE_NAMES.acceptLanguage]:modern.web,
+        [BROWSER_POLICY_VALUE_NAMES.webrtc]:modern.rtc}];
+    }));
     const valuesByBrowser = Object.fromEntries(entries);
+    const policyMatches = (slot, value) => {
+      const expected = targets[slot.id];
+      if (slot.id==="chrome.accept_language") return typeof value==="string" && value.split(",")[0]===expected.split(",")[0];
+      return value===expected;
+    };
+    const candidates = installed.filter(name => name === "Firefox" || name === "Brave");
+    const browsers = installed.map(name => {
+      const browserId = name.toLowerCase();
+      const slots = BROWSER_POLICY_SLOTS.filter(slot => slot.browser === browserId);
+      const items = slots.length ? slots.map(slot => {
+        const value = valuesByBrowser[browserId]?.[slot.valueName];
+        return { id: slot.id, label: SLOT_LABELS[slot.valueName] ?? slot.valueName,
+          state: policyMatches(slot,value) ? "registry_match" : "registry_diff" };
+      }) : [{ id: "candidate", label: "策略支持", state: "detected" }];
+      return { browserId, name, enabled: true, items };
+    });
     const badSlots = [];
-    for (const slot of BROWSER_POLICY_SLOTS) {
+    for (const slot of slotsToCheck) {
       const current = valuesByBrowser[slot.browser][slot.valueName] ?? null;
-      if (current !== targets[slot.id]) {
+      if (!policyMatches(slot,current)) {
         const name = SLOT_LABELS[slot.valueName] ?? slot.valueName;
         badSlots.push(`${BROWSER_LABELS[slot.browser]}/${name}=${current ?? "(未设置)"}`);
       }
     }
-    const total = BROWSER_POLICY_SLOTS.length;
-    const score = badSlots.length / total;
+    const total = slotsToCheck.length;
+    const score = total ? badSlots.length / total : 0;
     const risk = badSlots.length === 0 ? "low" : badSlots.length <= 2 ? "medium" : "high";
     return {
       id: "browser-policy",
       label: "浏览器策略",
-      value: badSlots.length === 0 ? `已就位（${total}/${total} 槽位规范）` : `${badSlots.length}/${total} 槽位异常：${badSlots.join("；")}`,
+      value: (total === 0 ? "未找到可核对注册表策略的 Chrome 或 Edge" : badSlots.length === 0
+        ? `已核对写入值（${total}/${total} 项）；尚未核实浏览器是否采纳。界面语言可能需要重开浏览器。`
+        : `${badSlots.length}/${total} 项与目标不同或没查到：${badSlots.join("；")}`)
+        + (candidates.length ? "。已发现 " + candidates.join("、") + "，详情见浏览器结果" : ""),
+      browsers,
+      informational: total === 0,
       score,
       weight: 18,
       contribution: Math.round(score * 18),
@@ -809,7 +978,7 @@ function createIpIntelligencePlugins(ipIntel) {
 
 // src/detection/runner.ts
 async function runDetection(regionCode, targetTimezone, targetLang, ipIntel, onEvent) {
-  const context = { targetTimezone, targetLang };
+  const context = { targetTimezone, targetLang, targetCountry: getTargetRegion(regionCode).country };
   resetSystemState();
   if (onEvent) onEvent({ type: "phase", label: "正在获取 IP 情报…" });
   if (onEvent) onEvent({ type: "detect-start" });
@@ -965,7 +1134,7 @@ function toIpIntelligence(primary, secondary) {
     sourceCount
   };
 }
-var IP_INTEL_CACHE_TTL_MS = 6e4;
+var IP_INTEL_CACHE_TTL_MS = 25000;
 var ipIntelCache;
 var ipIntelInFlight;
 async function fetchIpIntelligence() {
@@ -1192,6 +1361,10 @@ export {
   utcOffsetPlugin,
   detectRunningBrowsers,
   browserPolicyPlugin,
+  findPreviewBrowsers,
+  planFirefoxLocalePolicy,
+  restoreFirefoxLocalePolicy,
+  prepareFirefoxForcedRestore,
   runDetection,
   fetchIpIntelligence,
   readHistory,

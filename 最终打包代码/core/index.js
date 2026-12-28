@@ -7,6 +7,7 @@ import {
   recordPersistFacts,
   runDetection
 } from "./chunk-ZQINTBLD.js";
+import { changeChromiumPolicies, hasChromiumPolicyBackup, installedChromiumIds } from "./chromium-modern-policies.mjs";
 import {
   DEFAULT_REGION,
   MutationBusyError,
@@ -3828,7 +3829,7 @@ import { spawn } from "child_process";
 // package.json
 var package_default = {
   name: "envalign",
-  version: "0.2.0-rc.2",
+  version: "0.3.0",
   description: "环境特征对齐器 CLI 工具",
   type: "module",
   bin: {
@@ -4120,7 +4121,13 @@ persistCmd.command("on").description("开启用户级持久化（默认标准保
     const lines = ["第一次开启会把下面这些记为“原来的设置”，以后按它还原：", `  时区：${originals.timezone}`, `  语言：${originals.languages.join("、")}`, `  区域格式：${originals.culture}`, ...warnings.map((warning) => `  注意：${warning}`), ...staleBackup === null ? [] : [`  注意：上次开启没有成功，留下的旧备份（${staleBackup.createdAt}）和现在不一样：${staleBackup.differs.map((id) => CHANGE_LABELS[id] ?? id).join("、")}`], staleBackup === null ? "确认无误后，在命令后面加 --yes 再运行一次。" : "确认按现在的设置重新备份，就在命令后面加 --yes --replace-backup；旧备份会另存。"];
     throw new CliFailure(EXIT_INVALID_INPUT, "CONFIRMATION_REQUIRED", lines.join("\n"));
   }
-  const result = await runtime.protect(target, { confirmedOriginals: options.yes === true, replaceStaleBackup: options.replaceBackup === true });
+  const usesBrowserPolicies = target.mode!=="custom" || target.steps.includes("browser_policies");
+  const chromiumIds = usesBrowserPolicies ? await installedChromiumIds() : [];
+  const result = await runtime.protect(target, { confirmedOriginals: options.yes === true, replaceStaleBackup: options.replaceBackup === true,
+    ...(usesBrowserPolicies ? {chromiumBrowserIds:chromiumIds,chromiumModernIds:chromiumIds} : {}) });
+  const browserChanges = ["compensated","recovery_required"].includes(result.kind)
+    ? [] : await changeChromiumPolicies(chromiumIds,"apply",target);
+  if (browserChanges.some(change=>!["written","unchanged"].includes(change.state))) process.exitCode=EXIT_DEGRADED;
   const after = await runtime.status();
   const facts = {
     requested: target,
@@ -4131,6 +4138,7 @@ persistCmd.command("on").description("开启用户级持久化（默认标准保
     transaction: after.transaction,
     noOp: result.kind === "noop",
     rolledBack: result.kind === "compensated",
+    ...(browserChanges.length ? {browserChanges} : {}),
     ...result.kind === "degraded" ? { degraded: result.degraded } : {}
   };
   void recordPersistFacts({
@@ -4156,13 +4164,14 @@ persistCmd.command("on").description("开启用户级持久化（默认标准保
     throw new CliFailure(
       exitCodeForProtectOutcome(result.kind),
       errorIdForOutcome(result.kind),
-      "开启失败，设置已全部退回；再开启前请先运行 `envalign persist recover`"
+      result.notice === void 0 ? "开启失败，设置已全部退回；再开启前请先运行 `envalign persist recover`" : `开启失败，设置已退回；${result.notice}。再开启前请先运行 \`envalign persist recover\``
     );
   }
   if (result.kind === "degraded") {
     process.exitCode = EXIT_DEGRADED;
   }
   if (printJsonIfRequested(options, facts)) return;
+  for (const change of browserChanges) console.log(`  ${change.id} ${change.item}：${change.reason ?? change.state}`);
   if (result.kind === "degraded") {
     console.log(source_default.yellow(`✓ 已提交 ${target.mode} / ${target.region}（降级：${result.degraded.length} 个浏览器策略槽未对齐）`));
   } else {
@@ -4180,6 +4189,7 @@ persistCmd.command("uninstall-check").description("卸载程序内部：设置�
   const { defaultPersistRoot } = await import("./runtime-DCX24QG2.js");
   const root = defaultPersistRoot();
   const present = await Promise.all(["state.json", "state.json.prev", "persist-backup.json", "persist-backup.json.prev"].map((name) => fs.access(path.join(root, name)).then(() => true, (error) => error?.code !== "ENOENT")));
+  if (await hasChromiumPolicyBackup()) process.exitCode = EXIT_NEEDS_RESTORE;
   if (!present.includes(true)) return;
   const status = await (await openPersistRuntime()).status();
   if (status.mode !== "daily" || status.health === "recovery_required" || status.transaction.kind !== "none") process.exitCode = EXIT_NEEDS_RESTORE;
@@ -4198,6 +4208,10 @@ persistCmd.command("uninstall-restore").description("卸载程序内部：卸载
   }
   status = await runtime.status();
   if (status.mode !== "daily" || status.health !== "healthy" || status.transaction.kind !== "none") throw new CliFailure(EXIT_INCOMPLETE_RECOVERY, "INCOMPLETE_RECOVERY", "还原后状态仍不正常");
+  if (process.platform === "win32") {
+    const changes = await changeChromiumPolicies(["chrome","edge"],"restore");
+    if (changes.some(change=>!["restored","kept"].includes(change.state))) throw new CliFailure(EXIT_INCOMPLETE_RECOVERY,"INCOMPLETE_RECOVERY","Chrome 或 Edge 的当前策略仍需还原");
+  }
 });
 persistCmd.command("off").description("关闭用户级持久化，恢复原始环境").option("--json", "JSON 格式输出").option("--discard-mine", "中途自己改过的设置也改回开启前（默认保留）").action(async (options) => {
   jsonOutput = options.json === true;
@@ -4217,6 +4231,8 @@ persistCmd.command("off").description("关闭用户级持久化，恢复原始�
       `还原尚未完成（${result.failed.join(", ")}）；请运行 \`envalign persist recover\``
     );
   }
+  const browserChanges = process.platform === "win32" ? await changeChromiumPolicies(["chrome","edge"],"restore") : [];
+  if (browserChanges.some(change=>!["restored","kept"].includes(change.state))) process.exitCode=EXIT_INCOMPLETE_RECOVERY;
   const after = await runtime.status();
   void recordPersistFacts({
     action: "persist-off",
@@ -4237,10 +4253,14 @@ persistCmd.command("off").description("关闭用户级持久化，恢复原始�
     transaction: after.transaction,
     noOp: result.kind === "noop",
     rolledBack: false,
-    kept: result.kept ?? []
+    kept: result.kept ?? [],
+    ...(browserChanges.length ? {browserChanges} : {}),
+    ...result.notice === void 0 ? {} : { notice: result.notice }
   })) return;
   console.log(result.kind === "noop" ? source_default.dim("当前已是日常模式") : source_default.green("✓ 已还原日常配置"));
+  for (const change of browserChanges) console.log(`  ${change.id} ${change.item}：${change.reason ?? change.state}`);
   for (const change of result.kept ?? []) console.log(`  保留了你中途改的 ${describeChange(change)}`);
+  if (result.notice !== void 0) console.log(`  ${result.notice}`);
 });
 persistCmd.command("recover").description("继续未完成的保护补偿或日常还原").option("--json", "JSON 格式输出").action(async (options) => {
   jsonOutput = options.json === true;
@@ -4261,6 +4281,9 @@ persistCmd.command("recover").description("继续未完成的保护补偿或日�
     );
   }
   const after = await runtime.status();
+  const browserChanges = after.mode==="daily" && process.platform==="win32"
+    ? await changeChromiumPolicies(["chrome","edge"],"restore") : [];
+  if (browserChanges.some(change=>!["restored","kept"].includes(change.state))) process.exitCode=EXIT_INCOMPLETE_RECOVERY;
   void recordPersistFacts({
     action: "persist-recover",
     outcome: result.kind === "noop" ? "noop" : "ok",
@@ -4279,9 +4302,13 @@ persistCmd.command("recover").description("继续未完成的保护补偿或日�
     health: after.health,
     transaction: after.transaction,
     noOp: result.kind === "noop",
-    rolledBack: false
+    rolledBack: false,
+    ...(browserChanges.length ? {browserChanges} : {}),
+    ...result.notice === void 0 ? {} : { notice: result.notice }
   })) return;
   console.log(result.kind === "noop" ? source_default.dim("没有需要恢复的事务") : source_default.green("✓ 恢复事务已收敛"));
+  for (const change of browserChanges) console.log(`  ${change.id} ${change.item}：${change.reason ?? change.state}`);
+  if (result.notice !== void 0) console.log(`  ${result.notice}`);
 });
 persistCmd.command("status").description("查看持久化状态").option("--json", "JSON 格式输出").action(async (options) => {
   jsonOutput = options.json === true;

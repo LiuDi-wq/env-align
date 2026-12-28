@@ -1261,6 +1261,82 @@ function storedValueEquals(left, right) {
   }
   return canonicalJson(left.value) === canonicalJson(right.value);
 }
+// —— 还原后键盘表里多出来的值 ——
+// reg import 只加、只改，不删备份里没有的值，所以启动时 Windows 加的键盘会留下来，核对也永远对不上。
+// 只管 Keyboard Layout\Preload 里的单个值，不删整个键，也不管别的设置。
+var PRELOAD_KEY = "HKCU\\Keyboard Layout\\Preload";
+var PRELOAD_SECTION = /^\[HKEY_CURRENT_USER\\Keyboard Layout\\Preload\]$/iu;
+var PRELOAD_VALUE = /^"([1-9]\d{0,3})"="([0-9a-f]{8})"$/iu;
+/** 编号 → 键盘代号。不是这种写法的值不认，也就不会去动。 */
+function readPreload(profile) {
+  const values = /* @__PURE__ */ new Map();
+  let inside = false;
+  for (const line of decodeRegistryExport(profile.keyboardLayout).split("\n").map((item) => item.trim())) {
+    if (/^\[.+\]$/u.test(line)) inside = PRELOAD_SECTION.test(line);
+    else if (inside) {
+      const match = PRELOAD_VALUE.exec(line);
+      if (match !== null) values.set(match[1], match[2].toLowerCase());
+    }
+  }
+  return values;
+}
+/**
+ * context：original 启动前的备份；applied 刚启动好时的记录，没有就是 null；userAdded 换地区前就认出是用户加的。
+ * 三样都对上才算本程序带来的：备份里没有这个编号、记录里有、现在的值和记录一样。缺一样就进 kept，只报告。
+ * 编号中间不能空：后面还有要留的，前面的就不删。目标里没有键盘部分时返回 null。
+ */
+function preloadExtras(target, now, context) {
+  if (!/^\[/mu.test(decodeRegistryExport(target.keyboardLayout))) return null;
+  const [wanted, actual, original] = [target, now, context.original].map(readPreload);
+  const applied = context.applied == null ? /* @__PURE__ */ new Map() : readPreload(context.applied);
+  const ours = [];
+  const kept = [];
+  let blocked = false;
+  for (const name of [.../* @__PURE__ */ new Set([...wanted.keys(), ...actual.keys()])].sort((left, right) => Number(right) - Number(left))) {
+    const data = actual.get(name);
+    if (wanted.has(name)) {
+      blocked = true;
+      continue;
+    }
+    const mine = !original.has(name) && applied.get(name) === data && !(context.userAdded ?? []).includes(`${name}=${data}`);
+    if (mine && !blocked) ours.push({ name, data });
+    else {
+      kept.push({ name, data });
+      blocked = true;
+    }
+  }
+  return { ours, kept: kept.reverse() };
+}
+/** 除了 kept 里那几个多出来的键盘，别的都要和目标完全一样，而且没有本程序带来的残留。 */
+function cultureRestored(actual, expected, context) {
+  if (storedValueEquals(actual, expected)) {
+    if (context !== void 0) context.kept = [];
+    return true;
+  }
+  if (context === void 0 || ![actual, expected].every((side) => side.kind === "value" && validateCultureProfile(side.value))) return false;
+  try {
+    const extras = preloadExtras(expected.value, actual.value, context);
+    if (extras === null || extras.ours.length > 0 || extras.kept.length === 0) return false;
+    const names = new Set(extras.kept.map((item) => item.name));
+    let inside = false;
+    const lines = decodeRegistryExport(actual.value.keyboardLayout).split("\n").filter((line) => {
+      if (/^\[.+\]$/u.test(line.trim())) inside = PRELOAD_SECTION.test(line.trim());
+      return !(inside && names.has(PRELOAD_VALUE.exec(line.trim())?.[1]));
+    });
+    const keyboardLayout = gzipSyncCulture(Buffer.from("\uFEFF" + lines.join("\r\n"), "utf16le")).toString("base64");
+    if (!storedValueEquals(storedValue({ ...actual.value, keyboardLayout }), expected)) return false;
+    context.kept = extras.kept;
+    return true;
+  } catch {
+    return false;
+  }
+}
+var KEYBOARD_NAMES = { "0804": "中文", "0404": "繁体中文", "0411": "日语", "0412": "韩语", "0409": "美式英语", "0809": "英式英语", "0407": "德语", "040c": "法语" };
+function keyboardNotice(context) {
+  const kept = context?.kept ?? [];
+  if (kept.length === 0) return {};
+  return { notice: `键盘表比启动前多 ${kept.length} 条（${kept.map((item) => KEYBOARD_NAMES[item.data.slice(4)] ?? `代号 ${item.data}`).join("、")}）。是你加的，或者查不清是谁加的，所以没删` };
+}
 function deepFreeze(value, seen = /* @__PURE__ */ new Set()) {
   if (typeof value !== "object" || value === null || seen.has(value)) return value;
   seen.add(value);
@@ -1331,8 +1407,10 @@ function isProtectionState(value) {
     "health",
     "degradation",
     "activeTransactionId",
-    "updatedAt"
+    "updatedAt",
+    ...(Object.hasOwn(value,"chromiumApplied") ? ["chromiumApplied"] : [])
   ])) return false;
+  if(Object.hasOwn(value,"chromiumApplied") && !validChromiumApplied(value.chromiumApplied)) return false;
   if (value.schemaVersion !== 1 || !Number.isSafeInteger(value.revision) || value.revision < 0 || !(value.committedTarget === null || isProtectionTarget(value.committedTarget)) || !isRegionCode(value.preferredRegion) || !PROTECTION_HEALTH_VALUES.includes(value.health) || !Array.isArray(value.degradation) || !value.degradation.every(isDegradationReason) || !(value.activeTransactionId === null || typeof value.activeTransactionId === "string" && value.activeTransactionId.length > 0 && value.activeTransactionId.length <= 128) || !isStrictRfc3339(value.updatedAt)) return false;
   const uniqueReasons = new Set(value.degradation.map((reason) => reason.slot));
   if (uniqueReasons.size !== value.degradation.length) return false;
@@ -2226,10 +2304,18 @@ function validJournal(value) {
 function validContext(value) {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
   const context = value;
-  if (Object.keys(context).sort().join(",") !== "previousState,requestedTarget") return false;
+  const keys = Object.keys(context).sort().join(",");
+  if (keys !== "previousState,requestedTarget" && keys !== "browserSlots,previousState,requestedTarget") return false;
+  if (Object.hasOwn(context,"browserSlots") && (
+    !Array.isArray(context.browserSlots) ||
+    context.browserSlots.some(id=>!slotIds.includes(id)) ||
+    new Set(context.browserSlots).size!==context.browserSlots.length
+  )) return false;
   if (typeof context.previousState !== "object" || context.previousState === null || Array.isArray(context.previousState)) return false;
   const previous = context.previousState;
-  if (Object.keys(previous).sort().join(",") !== "committedTarget,degradation,health,preferredRegion") return false;
+  const previousKeys=Object.keys(previous).sort().join(",");
+  if(previousKeys !== "committedTarget,degradation,health,preferredRegion" &&
+     previousKeys !== "chromiumApplied,committedTarget,degradation,health,preferredRegion") return false;
   const probe = {
     schemaVersion: 1,
     revision: 0,
@@ -2237,6 +2323,7 @@ function validContext(value) {
     preferredRegion: previous.preferredRegion,
     health: previous.health,
     degradation: previous.degradation,
+    ...(previous.chromiumApplied === undefined ? {} : {chromiumApplied:previous.chromiumApplied}),
     activeTransactionId: null,
     updatedAt: "2026-01-01T00:00:00.000Z"
   };
@@ -2888,6 +2975,73 @@ var slotIds = BROWSER_POLICY_SLOTS.map((slot) => slot.id);
 function isBrowserPolicyProfile(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value) && Object.keys(value).length === slotIds.length && slotIds.every((id) => typeof value[id] === "string" || value[id] === null);
 }
+const CHROMIUM_BROWSER_IDS = ["chrome", "edge"];
+
+function chromiumPolicyScope(browserIds) {
+  if (!Array.isArray(browserIds) || browserIds.some(id => !CHROMIUM_BROWSER_IDS.includes(id)) ||
+      new Set(browserIds).size !== browserIds.length) throw new Error("无效的浏览器开关范围");
+  return BROWSER_POLICY_SLOTS.filter(slot => browserIds.includes(slot.browser)).map(slot => slot.id);
+}
+
+function projectBrowserPolicy(value, original, slots) {
+  if (!slots) return value;
+  if (value?.kind !== "value" || original?.kind !== "value") {
+    throw new Error("浏览器策略缺少可以安全写入的快照");
+  }
+  const profile = { ...original.value };
+  for (const id of slots) profile[id] = value.value[id];
+  return storedValue(profile);
+}
+
+function scopeChromiumAuthorities(authorities, original, slots) {
+  if (!slots) return authorities;
+  const browser = authorities.browser_policies;
+  return {
+    ...authorities,
+    browser_policies:{
+      read: async () => projectBrowserPolicy(await browser.read(),original,slots),
+      write: value => browser.write(value,slots),
+    },
+  };
+}
+
+function validChromiumApplied(value) {
+  return isRecord2(value) && Object.entries(value).every(([id,item]) =>
+    BROWSER_POLICY_SLOTS.some(slot=>slot.id===id) && (item===null || typeof item==="string"));
+}
+
+function chromiumRestoreOrder(target, applied) {
+  const standard = managedStepIds(target);
+  return applied && Object.keys(applied).length && !standard.includes("browser_policies")
+    ? [...standard,"browser_policies"] : standard;
+}
+
+function chromiumAppliedAfter(initial, target, scope, desired, observed, result) {
+  if (scope === undefined && initial.chromiumApplied === undefined) return undefined;
+  const previous = initial.chromiumApplied ?? (manages(initial.committedTarget,"browser_policies")
+    ? Object.fromEntries(Object.entries(desiredValues(initial.committedTarget).browser_policies.value)
+      .filter(([id])=>!initial.degradation.some(reason=>reason.slot===id)))
+    : {});
+  const applied={...previous};
+  const slots=scope ?? BROWSER_POLICY_SLOTS.map(slot=>slot.id);
+  if (manages(target,"browser_policies")) {
+    if (!observed.browser_policies) {
+      for (const id of slots) {
+        if (!result.degraded.some(reason=>reason.slot===id)) applied[id]=desired.browser_policies.value[id];
+      }
+    }
+  } else if (manages(initial.committedTarget,"browser_policies")) {
+    for (const id of slots) delete applied[id];
+  }
+  return applied;
+}
+function chromiumPreviouslyApplied(state) {
+  if (state.chromiumApplied !== undefined) return state.chromiumApplied;
+  if (!manages(state.committedTarget,"browser_policies")) return {};
+  return Object.fromEntries(Object.entries(desiredValues(state.committedTarget).browser_policies.value)
+    .filter(([id])=>!state.degradation.some(reason=>reason.slot===id)));
+}
+
 function createBrowserPolicyProfileAuthority(registry) {
   return Object.freeze({
     read: async () => {
@@ -2895,14 +3049,14 @@ function createBrowserPolicyProfileAuthority(registry) {
       if (!isBrowserPolicyProfile(profile)) throw new Error("Invalid browser policy profile read");
       return storedValue(profile);
     },
-    write: async (value) => {
+    write: async (value, slots = slotIds) => {
       if (value.kind === "missing") {
-        for (const id of slotIds) await registry.remove(id);
+        for (const id of slots) await registry.remove(id);
         return;
       }
       if (!isBrowserPolicyProfile(value.value)) throw new Error("Invalid browser policy profile for write");
       const unaligned = [];
-      for (const id of slotIds) {
+      for (const id of slots) {
         const next = value.value[id];
         if (next === null) {
           await registry.remove(id);
@@ -2939,17 +3093,26 @@ function createWindowsAuthority(id, io) {
   const authority = {
     id,
     read,
-    write: async (value) => {
+    matches: (actual, value, context) => io.matches === void 0 ? storedValueEquals(actual, value) : io.matches(actual, value, context),
+    write: async (value, context) => {
       if (value.kind === "value" && !io.validate(value.value)) {
         throw new AuthorityError("INVALID_VALUE", `Invalid value for ${id}`);
       }
       if (value.kind === "missing") await io.removeRaw();
-      else await io.writeRaw(value.value);
+      else await io.writeRaw(value.value, context);
       const actual = await read();
-      if (!storedValueEquals(actual, value)) throw new AuthorityError("READBACK_MISMATCH", `Readback did not match ${id}`);
+      if (!authority.matches(actual, value, context)) throw new AuthorityError("READBACK_MISMATCH", `Readback did not match ${id}`);
     }
   };
   return Object.freeze(authority);
+}
+
+/** 只有区域格式这一步带对照；没有 matches 的（测试里的替身）照旧严格比较。 */
+function stepContext(id, cultureContext) {
+  return id === "user_culture" ? cultureContext : void 0;
+}
+function stepMatches(authority, actual, expected, context) {
+  return authority.matches === void 0 ? storedValueEquals(actual, expected) : authority.matches(actual, expected, context);
 }
 
 // src/platform/windows/environment.ts
@@ -2982,7 +3145,7 @@ function languageListsEquivalent(desired, actual) {
   const desiredTags = Array.isArray(desired) ? desired : desired.languages.map((item) => item.languageTag);
   const actualTags = Array.isArray(actual) ? actual : actual.languages.map((item) => item.languageTag);
   if (desiredTags.length !== actualTags.length) return false;
-  return desiredTags.every((tag, index) => languageBase(tag) === languageBase(actualTags[index]));
+  return desiredTags.every((tag, index) => sameLanguage(tag,actualTags[index]));
 }
 function validateLanguages(value) {
   return Array.isArray(value) && value.every(validTag);
@@ -3042,7 +3205,7 @@ function createLocaleAuthorities(registry) {
         }
       }
     }),
-    userCulture: createWindowsAuthority("user_culture", { readRaw: () => registry.readCulture(), writeRaw: (value) => registry.writeCulture(value), removeRaw: () => registry.removeCulture(), validate: isCultureValue })
+    userCulture: Object.freeze({ tidyKeyboards: registry.tidyKeyboards, ...createWindowsAuthority("user_culture", { readRaw: () => registry.readCulture(), writeRaw: (value, context) => registry.writeCulture(value, context), removeRaw: () => registry.removeCulture(), validate: isCultureValue, matches: cultureRestored }) })
   });
 }
 
@@ -3052,7 +3215,9 @@ function createTimezoneAuthority(system) {
   return createWindowsAuthority("system_timezone", {
     readRaw: () => system.read(),
     writeRaw: async (value) => {
-      await system.write(value);
+      if (await system.read() !== value) {
+        await system.write(value);
+      }
     },
     removeRaw: async () => {
       throw new Error("System timezone cannot be removed");
@@ -3183,7 +3348,7 @@ Repair-Reg ([string]$value.keyboardLayout) 'HKCU\Keyboard Layout'
  * 两次读回可能落在 Windows 延迟改写之前，必须看它在一小段时间内保持不变。
  * 到点还没稳定就按原流程继续修补，不改变失败处理。
  */
-async function waitForWindowsWriteback(readCulture, expected) {
+async function waitForWindowsWriteback(readCulture, expected, context) {
   reportProgress({ wait: 20 });
   const expectedValue = storedValue(expected);
   const deadline = Date.now() + 20000;
@@ -3191,7 +3356,7 @@ async function waitForWindowsWriteback(readCulture, expected) {
   while (true) {
     let current;
     try { current = await readCulture(); } catch { current = null; }
-    if (current !== null && validateCultureProfile(current) && storedValueEquals(storedValue(current), expectedValue)) {
+    if (current !== null && validateCultureProfile(current) && cultureRestored(storedValue(current), expectedValue, context)) {
       if (matchingSince === null) matchingSince = Date.now();
       if (Date.now() - matchingSince >= 2000) return true;
     } else {
@@ -3261,7 +3426,23 @@ function createNativeLocaleRegistry(runner) {
     removeLocale: () => removeRegistryValue(runner, localePath, "LocaleName"),
     readLanguages: () => runPowerShellJson(
       runner,
-      "$ErrorActionPreference='Stop';$items=foreach($item in Get-WinUserLanguageList){[pscustomobject]@{languageTag=[string]$item.LanguageTag;inputMethodTips=[string[]]@($item.InputMethodTips);spellchecking=[bool]$item.Spellchecking;handwriting=[bool]$item.Handwriting}};$override=$null;try{$current=Get-WinDefaultInputMethodOverride;if($null -ne $current -and -not [string]::IsNullOrEmpty([string]$current.InputMethodTip)){$override=[string]$current.InputMethodTip}}catch{};$raw=@(Get-WinUserLanguageList);$profileKey='HKCU:\\Control Panel\\International\\User Profile';$langs=@((Get-Item -LiteralPath $profileKey).GetValue('Languages'));$disabledKey='HKCU:\\Software\\Microsoft\\Spelling\\Spellers\\Disabled';$disabled=@{};if(Test-Path -LiteralPath $disabledKey){$dk=Get-Item -LiteralPath $disabledKey;foreach($dn in $dk.GetValueNames()){$disabled[[string]$dn]=[int]$dk.GetValue($dn)}};if($raw.Count -eq 1 -and ([string]$raw[0].LanguageTag).Contains(' ') -and $langs.Count -gt 1){$items=@(foreach($tag in $langs){$sk=Get-Item -LiteralPath (Join-Path $profileKey $tag);$tips=@($sk.GetValueNames() | Where-Object {$_ -ne 'CachedLanguageName'} | Sort-Object { [int]$sk.GetValue($_) } | ForEach-Object { [string]$_ });$spell=[bool]$raw[0].Spellchecking;if($disabled.ContainsKey([string]$tag)){$spell=([int]$disabled[[string]$tag] -eq 0)};[pscustomobject]@{languageTag=[string]$tag;inputMethodTips=[string[]]$tips;spellchecking=$spell;handwriting=[bool]$raw[0].Handwriting}})}$result=[pscustomobject]@{languages=@($items);defaultInputMethodTip=$override};ConvertTo-Json -InputObject $result -Depth 8 -Compress"
+      `$ErrorActionPreference = 'Stop'
+$list = Get-WinUserLanguageList
+$items = @(for ($index = 0; $index -lt $list.Count; $index++) {
+  $item = $list[$index]
+  [pscustomobject]@{
+    languageTag = [string]$item.LanguageTag
+    inputMethodTips = [string[]]@($item.InputMethodTips)
+    spellchecking = [bool]$item.Spellchecking
+    handwriting = [bool]$item.Handwriting
+  }
+})
+$override = $null
+$current = Get-WinDefaultInputMethodOverride
+if ($null -ne $current -and $current.InputMethodTip) {
+  $override = [string]$current.InputMethodTip
+}
+[pscustomobject]@{languages = $items; defaultInputMethodTip = $override} | ConvertTo-Json -Depth 8 -Compress`
     ),
     writeLanguages: async function writeLanguages(value) {
       if (isLanguageEnsure(value)) {
@@ -3292,7 +3473,16 @@ function createNativeLocaleRegistry(runner) {
       []
     ),
     readCulture: () => runPowerShellJson(runner, "$ErrorActionPreference='Stop';function Pack-Reg([string]$k){$p=Join-Path $env:TEMP ('envalign-'+[guid]::NewGuid().ToString('N')+'.reg');try{& reg.exe export $k $p /y | Out-Null;if($LASTEXITCODE -ne 0){throw ('export failed: '+$k)};$b=[IO.File]::ReadAllBytes($p);$ms=[IO.MemoryStream]::new();$g=[IO.Compression.GZipStream]::new($ms,[IO.Compression.CompressionLevel]::Optimal,$true);try{$g.Write($b,0,$b.Length)}finally{$g.Dispose()};[Convert]::ToBase64String($ms.ToArray())}finally{if(Test-Path -LiteralPath $p){Remove-Item -LiteralPath $p -Force}}};$r=[pscustomobject]@{name=[string](Get-Culture).Name;international=(Pack-Reg 'HKCU\\Control Panel\\International');keyboardLayout=(Pack-Reg 'HKCU\\Keyboard Layout')};ConvertTo-Json -InputObject $r -Compress"),
-    writeCulture: async (value) => {
+    // 这次没有连区域格式一起还原（只勾了语言，或者留着用户加的语言）时，单独收拾键盘编号表
+    tidyKeyboards: async (context) => {
+      await dropExtraKeyboards(context.original, context);
+      const left = preloadExtras(context.original, await registry.readCulture(), context);
+      if (left === null) return;
+      if (left.ours.length > 0) throw new AuthorityError("READBACK_MISMATCH", "Extra keyboards were not removed");
+      context.kept = left.kept;
+    },
+    writeCulture: async (value, context) => {
+      const dropExtras = () => context === void 0 || typeof value === "string" ? void 0 : dropExtraKeyboards(value, context);
       const script = "function Apply-Home([string]$c){$g=$null;if($c -eq 'en-US'){$g=244}elseif($c -eq 'en-GB'){$g=242}elseif($c -eq 'ja-JP'){$g=122}elseif($c -eq 'en-SG'){$g=215}elseif($c -eq 'zh-CN'){$g=45}elseif($c -eq 'en-CA'){$g=39}elseif($c -eq 'en-AU'){$g=12}elseif($c -eq 'de-DE'){$g=94}elseif($c -eq 'fr-FR'){$g=84};if($null -ne $g){Set-WinHomeLocation -GeoId $g}};if($value -is [string]){Set-Culture -CultureInfo ([string]$value);Apply-Home ([string]$value)}else{Set-Culture -CultureInfo ([string]$value.name);if($null -ne $value.homeGeoId){Set-WinHomeLocation -GeoId ([int]$value.homeGeoId)}else{Apply-Home ([string]$value.name)};function Unpack-Reg([string]$b,[string]$k){$id=[guid]::NewGuid().ToString('N');$zp=Join-Path $env:TEMP ('envalign-'+$id+'.gz');$p=Join-Path $env:TEMP ('envalign-'+$id+'.reg');try{[IO.File]::WriteAllBytes($zp,[Convert]::FromBase64String($b));$in=[IO.File]::OpenRead($zp);$out=[IO.File]::Create($p);$g=[IO.Compression.GZipStream]::new($in,[IO.Compression.CompressionMode]::Decompress);try{$g.CopyTo($out)}finally{$g.Dispose();$out.Dispose();$in.Dispose()};if([IO.File]::ReadAllText($p) -match '(?m)^\\['){& reg.exe import $p | Out-Null;if($LASTEXITCODE -ne 0){throw ('import failed: '+$k)}}}finally{if(Test-Path -LiteralPath $p){Remove-Item -LiteralPath $p -Force};if(Test-Path -LiteralPath $zp){Remove-Item -LiteralPath $zp -Force}}};Unpack-Reg ([string]$value.international) 'HKCU\\Control Panel\\International';Unpack-Reg ([string]$value.keyboardLayout) 'HKCU\\Keyboard Layout'}";
       // 还原整份快照时按快照自己的 Geo\Nation 设“国家/地区”；只设目标语言名时才按语言映射。
       // 传进去的 homeGeoId 是临时计算值，不写进备份或状态文件（快照的格式仍是原来的三个字段）。
@@ -3303,12 +3493,14 @@ function createNativeLocaleRegistry(runner) {
       let writebackMatched = false;
       for (let attempt = 1; attempt <= 2 && !writebackMatched; attempt++) {
         await writePowerShellJson(runner, script, input);
-        writebackMatched = await waitForWindowsWriteback(registry.readCulture, value);
+        await dropExtras();
+        writebackMatched = await waitForWindowsWriteback(registry.readCulture, value, context);
         if (typeof value !== "string") {
           await writePowerShellJson(runner, CULTURE_PARTIAL_REPAIR_SCRIPT, value);
           if (!writebackMatched) {
             await writePowerShellJson(runner, CULTURE_FULL_REPAIR_SCRIPT, value);
-            writebackMatched = await waitForWindowsWriteback(registry.readCulture, value);
+            await dropExtras();
+            writebackMatched = await waitForWindowsWriteback(registry.readCulture, value, context);
           }
         }
       }
@@ -3317,6 +3509,14 @@ function createNativeLocaleRegistry(runner) {
       throw new Error("Windows Culture has no safe missing-value representation");
     }
   };
+  async function dropExtraKeyboards(target, context) {
+    const extras = preloadExtras(target, await registry.readCulture(), context);
+    // 从最大的编号删起，中途断了编号也不会空。删之前再读一次，不一样了就停手
+    for (const { name, data } of extras?.ours ?? []) {
+      if ((await readRegistryString(runner, PRELOAD_KEY, name))?.toLowerCase() !== data) return;
+      await removeRegistryValue(runner, PRELOAD_KEY, name);
+    }
+  }
   return registry;
 }
 function createNativePersistAuthoritySet(runner = runWindowsCommand) {
@@ -3577,9 +3777,9 @@ function describeFormats(changes, key) {
  * - 现在的值是本程序写的，或已经等于开启前：用开启前的值；
  * - 两者都不是：说明用户中途自己改过，记进 changes，默认保留用户的。
  */
-function resolveRestoreValues({ daily, current, target, keepUserChanges = true, applied: saved = null, restoring = managedStepIds(target) }) {
+function resolveRestoreValues({ daily, current, target, keepUserChanges = true, applied: saved = null, chromiumApplied, restoring = managedStepIds(target) }) {
   const applied = desiredValues(target);
-  const managed = new Set(managedStepIds(target));
+  const managed = new Set(chromiumRestoreOrder(target,chromiumApplied));
   const values = {};
   const changes = [];
   const text = (value) => value === null || value === void 0 ? null : String(value);
@@ -3591,7 +3791,12 @@ function resolveRestoreValues({ daily, current, target, keepUserChanges = true, 
     const merged = { ...daily[id].value };
     for (const key of Object.keys(merged)) {
       const now = current[id].value[key];
-      if (now === merged[key] || now === applied[id].value[key]) continue;
+      if(id==="browser_policies" && chromiumApplied && !Object.hasOwn(chromiumApplied,key)){
+        merged[key]=now;
+        continue;
+      }
+      const lastApplied = id==="browser_policies" && chromiumApplied ? chromiumApplied[key] : applied[id].value[key];
+      if (now === merged[key] || now === lastApplied) continue;
       changes.push({ id, key, current: text(now), original: text(merged[key]) });
       if (keepUserChanges) merged[key] = now;
     }
@@ -3783,8 +3988,8 @@ async function captureJournalPlan(input) {
     return { id: step.id, original, desired: input.desired[step.id] };
   }));
 }
-async function captureDailyAuthorityValues(authorities2) {
-  const entries = await Promise.all(ALL_STEP_IDS.map(async (id) => [id, await authorities2[id].read()]));
+async function captureDailyAuthorityValues(authorities2, ids = ALL_STEP_IDS) {
+  const entries = await Promise.all(ids.map(async (id) => [id, await authorities2[id].read()]));
   return Object.freeze(Object.fromEntries(entries));
 }
 async function executePlan(input) {
@@ -3797,7 +4002,7 @@ async function executePlan(input) {
       const original = (input.originals !== void 0 ? input.originals[step.id] : void 0) ?? await authority.read();
       await input.journal.transition(step.id, "applying");
       modified.push({ id: step.id, original });
-      const outcome = await authority.write(input.desired[step.id]);
+      const outcome = await authority.write(input.desired[step.id], stepContext(step.id, input.cultureContext));
       if (outcome !== void 0) {
         if (step.disposition !== "degradable") throw new Error(`Unexpected write denials on required step: ${step.id}`);
         degraded.push(...outcome.unaligned);
@@ -3809,11 +4014,18 @@ async function executePlan(input) {
     return degraded.length === 0 ? { kind: "committable", degraded: [] } : { kind: "degraded", degraded };
   } catch {
     let incomplete = false;
+    let undoContext;
+    const touched = (id) => input.steps.some((step) => step.id === id && step.action !== "noop");
+    if (touched("user_culture") || touched("user_languages")) {
+      const before = input.originals?.user_culture ?? input.journal.originalOf?.("user_culture");
+      // 现场读到的样子不能当记录：用户可能正好在这几秒里自己加了键盘
+      if (before?.kind === "value" && validateCultureProfile(before.value)) undoContext = { applied: null, original: before.value };
+    }
     const modifiedIds = new Set(modified.map((entry) => entry.id));
     for (const entry of [...modified].reverse()) {
       try {
         await input.journal.transition(entry.id, "compensating");
-        await input.authorities[entry.id].write(entry.original);
+        await input.authorities[entry.id].write(entry.original, stepContext(entry.id, undoContext));
         await input.journal.transition(entry.id, "compensated");
       } catch {
         incomplete = true;
@@ -3835,7 +4047,7 @@ async function executePlan(input) {
         const actual = await input.authorities[step.id].read();
         if (!storedValueEquals(actual, original)) {
           await input.journal.transition(step.id, "applying");
-          await input.authorities[step.id].write(original);
+          await input.authorities[step.id].write(original, stepContext(step.id, undoContext));
           await input.journal.transition(step.id, "compensating");
         }
         await input.journal.transition(step.id, "compensated");
@@ -3847,7 +4059,14 @@ async function executePlan(input) {
         }
       }
     }
-    return { kind: incomplete ? "recovery_required" : "compensated", degraded: [] };
+    if (undoContext !== void 0 && !touched("user_culture")) {
+      try {
+        // 没有记录就不会删，这里只是看看多了哪几条，好说出来
+        await input.authorities.user_culture.tidyKeyboards?.(undoContext);
+      } catch {
+      }
+    }
+    return { kind: incomplete ? "recovery_required" : "compensated", degraded: [], ...keyboardNotice(undoContext) };
   }
 }
 
@@ -3916,7 +4135,7 @@ async function runProtectTransaction(input) {
   const snapshot = await captureJournalPlan({ steps: plan.steps, desired: effectiveDesired, authorities: input.authorities, ...input.originals === void 0 ? {} : { originals: input.originals } });
   const journal = await input.journalRepository.plan("protect", snapshot, input.journalContext);
   await input.stateTransaction.begin(journal.transactionId);
-  const result2 = await executePlan({ steps: plan.steps, desired: effectiveDesired, authorities: input.authorities, journal: createJournalReporter(input.journalRepository, journal), ...input.originals === void 0 ? {} : { originals: input.originals } });
+  const result2 = await executePlan({ steps: plan.steps, desired: effectiveDesired, authorities: input.authorities, cultureContext: input.cultureContext, journal: createJournalReporter(input.journalRepository, journal), ...input.originals === void 0 ? {} : { originals: input.originals } });
   if (result2.kind === "committable" || result2.kind === "degraded") await input.stateTransaction.complete(result2);
   else await input.stateTransaction.fail(result2);
   return result2;
@@ -3990,6 +4209,7 @@ async function restoreAll(input) {
       id,
       daily: input.daily[id],
       authority: input.authorities[id],
+      context: stepContext(id, input.cultureContext),
       write: true,
       beginTransition: () => input.journal.transition(id, "applying"),
       reportVerified: () => input.journal.transition(id, "verified"),
@@ -4009,13 +4229,13 @@ async function applyDailyStep(input) {
     await input.beginTransition();
     if (input.write) {
       const current = await input.authority.read();
-      if (!storedValueEquals(current, input.daily)) {
-        const outcome = await input.authority.write(input.daily);
+      if (!stepMatches(input.authority, current, input.daily, input.context)) {
+        const outcome = await input.authority.write(input.daily, input.context);
         if (outcome !== void 0) throw new Error("Restore write denied on " + input.id);
       }
     }
     const actual = await input.authority.read();
-    if (!storedValueEquals(actual, input.daily)) throw new Error("Restore readback mismatch");
+    if (!stepMatches(input.authority, actual, input.daily, input.context)) throw new Error("Restore readback mismatch");
     await input.reportVerified();
     return "verified";
   } catch {
@@ -4039,8 +4259,16 @@ async function runRestoreTransaction(input) {
     order,
     daily: input.daily,
     authorities: input.authorities,
+    cultureContext: input.cultureContext,
     journal: createJournalReporter(input.journalRepository, journal)
   });
+  if (restored.failed.length === 0) {
+    try {
+      await input.tidy?.();
+    } catch {
+      restored.failed.push("user_languages");
+    }
+  }
   if (restored.failed.length > 0) {
     await input.stateTransaction.failBeforeRestore();
     return { kind: "recovery_required", failed: restored.failed };
@@ -4101,17 +4329,17 @@ async function recoverProtectTransaction(input) {
           // 旧版对 planned 步骤只改标记、不核对实际值。升级后第一次恢复要再查一遍：
           // 如果它早已被前面的写入连带改了（比如区域格式），现在补退回去。
           const actual = await input.authorities[id].read();
-          if (!storedValueEquals(actual, original)) {
-            const outcome = await input.authorities[id].write(original);
+          if (!stepMatches(input.authorities[id], actual, original, stepContext(id, input.cultureContext))) {
+            const outcome = await input.authorities[id].write(original, stepContext(id, input.cultureContext));
             if (outcome !== void 0) throw new Error(`Compensation write denied on ${id}`);
             const repaired = await input.authorities[id].read();
-            if (!storedValueEquals(repaired, original)) throw new Error("Compensation readback mismatch");
+            if (!stepMatches(input.authorities[id], repaired, original, stepContext(id, input.cultureContext))) throw new Error("Compensation readback mismatch");
           }
           continue;
         }
         if (phase === "planned") {
           const actual = await input.authorities[id].read();
-          if (storedValueEquals(actual, original)) {
+          if (stepMatches(input.authorities[id], actual, original, stepContext(id, input.cultureContext))) {
             journal = await input.journalRepository.transition(journal, id, "compensated");
             continue;
           }
@@ -4120,10 +4348,10 @@ async function recoverProtectTransaction(input) {
           phase = "applying";
         }
         if (phase !== "compensating") journal = await input.journalRepository.transition(journal, id, "compensating");
-        const outcome = await input.authorities[id].write(original);
+        const outcome = await input.authorities[id].write(original, stepContext(id, input.cultureContext));
         if (outcome !== void 0) throw new Error(`Compensation write denied on ${id}`);
         const actual = await input.authorities[id].read();
-        if (!storedValueEquals(actual, original)) throw new Error("Compensation readback mismatch");
+        if (!stepMatches(input.authorities[id], actual, original, stepContext(id, input.cultureContext))) throw new Error("Compensation readback mismatch");
         journal = await input.journalRepository.transition(journal, id, "compensated");
       } catch {
         failed.push(id);
@@ -4151,7 +4379,8 @@ async function recoverRestoreAuthorities(input) {
       id,
       daily: input.daily[id],
       authority: input.authorities[id],
-      write: !storedValueEquals(actual, input.daily[id]),
+      context: stepContext(id, input.cultureContext),
+      write: !stepMatches(input.authorities[id], actual, input.daily[id], stepContext(id, input.cultureContext)),
       beginTransition: async () => {
         if (entry.phase !== "applying" && entry.phase !== "verified") {
           journal = await input.journalRepository.transition(journal, id, "applying");
@@ -4172,7 +4401,7 @@ async function recoverRestoreAuthorities(input) {
 }
 
 // src/persist/transaction/internal/state-transition.ts
-function createRepositoryStateTransition(repository, initial, requestedTarget) {
+function createRepositoryStateTransition(repository, initial, requestedTarget, nextChromiumApplied) {
   let revision = initial.revision;
   let dailyPublished = false;
   const commit = async (next) => {
@@ -4184,6 +4413,7 @@ function createRepositoryStateTransition(repository, initial, requestedTarget) {
     preferredRegion: initial.preferredRegion,
     health: initial.health,
     degradation: initial.degradation,
+    ...(initial.chromiumApplied===undefined ? {} : {chromiumApplied:initial.chromiumApplied}),
     activeTransactionId: null
   });
   const begin = (transactionId) => commit({ ...base(), activeTransactionId: transactionId });
@@ -4193,11 +4423,13 @@ function createRepositoryStateTransition(repository, initial, requestedTarget) {
       begin,
       complete: (result2) => {
         if (requestedTarget === void 0) throw new Error("Protect transition requires a requested target");
+        const chromiumApplied=nextChromiumApplied?.(result2);
         return commit({
           committedTarget: requestedTarget,
           preferredRegion: requestedTarget.region,
           health: result2.kind === "degraded" ? "degraded" : "healthy",
           degradation: [...result2.degraded],
+          ...(chromiumApplied===undefined ? {} : {chromiumApplied}),
           activeTransactionId: null
         });
       },
@@ -4244,6 +4476,7 @@ function createRepositoryStateTransition(repository, initial, requestedTarget) {
         preferredRegion: previousState.preferredRegion,
         health,
         degradation: health === "degraded" ? previousState.degradation : [],
+        ...(previousState.chromiumApplied===undefined ? {} : {chromiumApplied:previousState.chromiumApplied}),
         activeTransactionId: null
       }),
       publishDaily: (transactionId, preferredRegion) => commit({
@@ -4310,15 +4543,190 @@ function describeSetting(id, stored, current) {
   if (id === "user_culture") return [typeof value === "string" ? value : value.name];
   return [String(value)];
 }
+// Templates hold a locally captured v4 snapshot plus validated overrides.
+// Never accept registry exports, registry paths or commands from the client.
+const baseKeys=["system_timezone","locale_name","user_languages","user_culture",...MANAGED_ENVIRONMENT_KEYS,...BROWSER_POLICY_SLOTS.map(s=>s.id)];
+const extraKeys=["firefox","brave","chrome","edge"].flatMap(id=>
+  (["chrome","edge"].includes(id)?["accept_language","webrtc"]:["application_locale","accept_language","webrtc"]).map(key=>id+"."+key));
+function browserRestorePlan(p) {
+  const plan={};
+  if(p)for(const key of extraKeys){
+    const mode=p.fields[key]??(p.snapshot?"source":"current");
+    if(mode==="source"){
+      if(Object.hasOwn(p.browserSource??{},key))plan[key]={source:p.browserSource[key]};
+    }else if(mode!=="daily")plan[key]=REGION_CODES.includes(mode)?{language:getTargetRegion(mode).lang}:{mode};
+  }
+  return plan;
+}
+const baseGroup=k=>MANAGED_ENVIRONMENT_KEYS.includes(k)?"environment":k.includes(".")?"browser_policies":k;
+function baseField(values,k) {
+  const group=baseGroup(k);
+  return group===k?rawOrNull(values[k]):values[group].value[k];
+}
+function shownBase(v,k) {
+  if(v==null)return "未设置";
+  if(k==="user_languages")return languageTagsOf(v).join("、");
+  return typeof v==="string"?v:v.name;
+}
+function validOverrides(fields,snapshot) {
+  return isRecord2(fields)&&Object.keys(fields).every(k=>{
+    const val=fields[k];
+    if((!baseKeys.includes(k)&&!extraKeys.includes(k))||typeof val!=="string")return false;
+    if(val==="daily"||val==="current"||val==="source"&&snapshot!==null)return true;
+    if(val==="unset")return baseGroup(k)!==k;
+    if(REGION_CODES.includes(val))return true;
+    if(k==="user_languages"&&val.startsWith("add:"))return REGION_CODES.includes(val.slice(4));
+    if(k==="user_languages"&&val.startsWith("list:")){
+      const tags=val.slice(5).split(",");
+      const allowed=Object.values(TARGET_REGIONS).map(r=>acceptLanguageFromLang(r.lang));
+      return tags.length>0&&tags.length<=allowed.length&&new Set(tags).size===tags.length&&tags.every(t=>allowed.includes(t));
+    }
+    return MANAGED_ENVIRONMENT_KEYS.includes(k)&&/^text:[a-zA-Z0-9_+./:@-]{1,100}$/u.test(val);
+  });
+}
+function baseItem(name,snapshot,fields={}) {
+  return {id:randomUUID7(),name,snapshot,fields,at:new Date().toISOString()};
+}
+function profileStore(d) {
+  const options={stateRoot:d.root,filePath:join4(d.root,"daily-profiles.json"),schema:"envalign-daily-profiles-v1",validatePayload:valid};
+  const validName=s=>typeof s==="string"&&s.trim()===s&&s.length>0&&s.length<=30&&!/[\x00-\x1f]/u.test(s);
+  function valid(x) {
+    return isRecord2(x)&&isUuid(x.revision)&&Array.isArray(x.items)&&x.items.length<=30&&
+      x.items.every(p=>isRecord2(p)&&isUuid(p.id)&&validName(p.name)&&isStrictRfc3339(p.at)&&(p.snapshot===null||isBackupSnapshotV4(p.snapshot))&&(!Object.hasOwn(p,"browserSource")||isRecord2(p.browserSource)&&Object.keys(p.browserSource).every(k=>extraKeys.includes(k)))&&validOverrides(p.fields,p.snapshot))&&
+      new Set(x.items.map(p=>p.id)).size===x.items.length&&(x.selected===null||x.items.some(p=>p.id===x.selected));
+  }
+  async function read() {
+    const r=await readCheckedFile(options);
+    if(r.kind==="missing")return null;
+    if(r.degraded)throw Error("模板文件损坏，请检查。开启前的独立备份未被替换");
+    return r.payload;
+  }
+  async function describe(book) {
+    let follow=false;
+    if(book.armedFor){
+      const backup=await d.backupRepository.read();
+      follow=backup.kind==="value" && backup.value.snapshotId===book.armedFor;
+    }
+    return {follow,revision:book.revision,selected:book.selected,items:book.items.map(({id,name,at,fields,snapshot,browserSource})=>{
+      const src=snapshot&&backupSnapshotToDailyValues(snapshot);
+      const source=src&&Object.fromEntries(baseKeys.filter(k=>!extraKeys.includes(k)).map(k=>[k,shownBase(baseField(src,k),k)]));
+      if(source)for(const [k,v] of Object.entries(browserSource??{}))source[k]=v===null?"未设置":Array.isArray(v)?v.join("、"):String(v);
+      return {id,name,at,fields,source};
+    })};
+  }
+  const capture=async()=>createBackupSnapshotV4(await captureDailyAuthorityValues(d.authorities));
+  async function request({action="list",id,revision,name,fields}={},readBrowsers=async()=>({})) {
+    if(action==="list"){const existing=await read();if(existing)return describe(existing)}
+    return withPersistTransactionLock(d.root,d.coordinator,"persist.profiles",async()=>{
+      const state=(await d.stateRepository.read()).value;
+      const journal=await d.journalRepository.read();
+      if(state.activeTransactionId!==null || derivePersistStatus(state,journal).health==="recovery_required")throw Error("请先完成当前操作或恢复");
+      let book=await read();
+      if(action==="list"&&book)return describe(book);
+      if(!book){
+        if(action!=="list")throw Error("请重新打开初始模板");
+        const first=baseItem("首次读取",await capture());
+        first.browserSource=await readBrowsers();
+        book={items:[first],selected:null};
+        if(state.committedTarget!==null){
+          const b=await d.backupRepository.read();
+          if(b.kind!=="value")throw Error("当前已开启但找不到备份，请先检查");
+          const daily=baseItem("对齐前的日常设置",b.value);
+          book.items.unshift(daily);
+          book.selected=daily.id;
+        }
+      }else{
+        if(revision!==book.revision)throw Error("模板刚有变化，请重新打开");
+        const p=book.items.find(p=>p.id===id);
+        if(id!=null&&!p)throw Error("找不到这份模板");
+        if(action==="arm"){
+          const backup=await d.backupRepository.read();
+          book.armedFor=id===undefined && name==="auto" && state.committedTarget && backup.kind==="value"?backup.value.snapshotId:null;
+        }else if(["edit","copy","capture","blank"].includes(action)){
+          if(!validName(name)||book.items.some(q=>q.name===name&&!(action==="edit"&&q===p)))throw Error("名称需要 1 到 30 个字且不能重复");
+          if((action==="edit"||action==="copy")&&!p)throw Error("请选择蓝本");
+          if(action!=="edit"&&book.items.length>=30)throw Error("最多保存 30 份，请先整理已有模板");
+          const snapshot=action==="capture"?await capture():action==="blank"?null:p.snapshot;
+          if(!validOverrides(fields,snapshot))throw Error("请检查模板项目、语言标签或环境变量");
+          const item=baseItem(name,snapshot,fields);
+          item.browserSource=action==="capture"?await readBrowsers():action==="blank"?{}:p.browserSource??{};
+          if(action==="edit")Object.assign(p,{...item,id:p.id});
+          else book.items.push(item);
+        }else if(action==="update"&&p){
+          p.snapshot=await capture();p.browserSource=await readBrowsers();p.fields={};p.at=new Date().toISOString();
+        }else if(action==="select"&&(p||id===null))book.selected=id;
+        else if(action==="delete"&&p){
+          book.items=book.items.filter(q=>q!==p);
+          if(book.selected===id)book.selected=null;
+        }else throw Error("未知的模板操作");
+      }
+      book.revision=randomUUID7();
+      await writeCheckedFile({...options,payload:book});
+      return describe(book);
+    });
+  }
+  async function selected(revision) {
+    const book=await read();
+    if(revision&&revision!==book?.revision)throw Error("初始模板已改变，请重新预览还原");
+    return {revision:book?.revision,profile:book?.items.find(p=>p.id===book.selected)};
+  }
+  return {request,selected};
+}
+// The user's changes are identified against the real transaction backup, not a named preset.
+function chooseProfileValues(resolved,profile,target,keep,current) {
+  if(!profile)return resolved;
+  const values={...resolved.values};
+  const src=profile.snapshot&&backupSnapshotToDailyValues(profile.snapshot);
+  for(const k of baseKeys){
+    if(extraKeys.includes(k))continue; // Legacy Chromium slots only use their actual backup.
+    const id=baseGroup(k);
+    if(!manages(target,id))continue;
+    const mode=profile.fields[k]??(src?"source":"current");
+    if(mode==="daily"||keep&&resolved.changes.some(c=>c.id===id&&(c.key===k||c.key===null)))continue;
+    let v;
+    if(mode==="current")v=baseField(current,k);
+    else if(mode==="source")v=baseField(src,k);
+    else if(mode==="unset")v=null;
+    else if(mode.startsWith("text:"))v=mode.slice(5);
+    else if(mode.startsWith("list:"))v=mode.slice(5).split(",");
+    else if(mode.startsWith("add:")){
+      const tag=acceptLanguageFromLang(getTargetRegion(mode.slice(4)).lang);
+      const base=rawOrNull(resolved.values.user_languages);
+      v={ensureLanguage:tag,dropLanguages:[],...(base?{base}:{})};
+    }else v=baseField(desiredValues({mode:"deep",region:mode}),k);
+    values[id]=id===k?missingIfNull(storedValue(v)):storedValue({...values[id].value,[k]:v});
+  }
+  const culture=values.user_culture && rawOrNull(values.user_culture);
+  if(manages(target,"user_culture")&&validateCultureProfile(culture)&&
+    (!manages(target,"user_languages")||(profile.fields.user_languages??"source")!=="source"||keep&&resolved.changes.some(c=>c.id==="user_languages"))){
+    values.user_culture=storedValue(cultureWithoutLanguages(culture));
+  }
+  return {values,changes:resolved.changes};
+}
+
 function createPersistTransactionModule(dependencies) {
-  const resolveFor = async (snapshot, target, current, keepUserChanges = true, restoring = managedStepIds(target)) => resolveRestoreValues({
-    restoring,
+  const profiles=profileStore(dependencies);
+  const resolveFor = async (snapshot, target, current, keepUserChanges = true, restoring, chromiumApplied) => resolveRestoreValues({
+    restoring:restoring ?? chromiumRestoreOrder(target,chromiumApplied),
+    chromiumApplied,
     daily: backupSnapshotToDailyValues(snapshot),
     current,
     target,
     keepUserChanges,
     applied: manages(target, "user_culture") ? await (dependencies.readAppliedCulture?.(snapshot.snapshotId) ?? null) : null
   });
+  const cultureContextFor = async (snapshot, target) => {
+    if (!manages(target, "user_culture") && !manages(target, "user_languages")) return void 0;
+    const saved = await (dependencies.readAppliedCulture?.(snapshot.snapshotId) ?? null);
+    const original = rawOrNull(backupSnapshotToDailyValues(snapshot).user_culture);
+    return validateCultureProfile(original) ? { applied: saved?.culture ?? null, userAdded: saved?.userAdded ?? [], original } : void 0;
+  };
+  /** 键盘没跟着区域格式一起还原时，单独收拾。 */
+  const tidyKeyboards = async (context, target, culture) => {
+    if (context === void 0 || !manages(target, "user_languages")) return;
+    const covered = manages(target, "user_culture") && culture?.kind === "value" && validateCultureProfile(culture.value) && /^\[/mu.test(decodeRegistryExport(culture.value.keyboardLayout));
+    if (!covered) await dependencies.authorities.user_culture.tidyKeyboards?.(context);
+  };
   const status = async () => {
     const [state, journal] = await Promise.all([
       dependencies.stateRepository.read(),
@@ -4327,8 +4735,10 @@ function createPersistTransactionModule(dependencies) {
     return derivePersistStatus(state.value, journal);
   };
   /** 算出每一项现在是什么、要改成什么。只读，不改任何设置；开启和预览共用。 */
-  const prepareProtect = async (target, committed) => {
-    const currentValues = await captureDailyAuthorityValues(dependencies.authorities);
+  const prepareProtect = async (target, committed, previewOnly = false, browserSlots, previousChromiumApplied) => {
+    // 预览只需新旧模板的并集。真正应用前始终重新读取六项，保存完整的日常快照。
+    const ids = previewOnly ? ALL_STEP_IDS.filter(id => manages(target, id) || manages(committed, id)) : ALL_STEP_IDS;
+    const currentValues = await captureDailyAuthorityValues(dependencies.authorities, ids);
     const committedBackup = committed === null ? { kind: "missing" } : await dependencies.backupRepository.read();
     const dropLanguages = [];
     if (manages(committed, "user_languages") && manages(target, "user_languages") && committedBackup.kind === "value") {
@@ -4351,18 +4761,34 @@ function createPersistTransactionModule(dependencies) {
         if (original.kind === "value") languageBase2 = original.value;
       }
     }
-    const desired = desiredValuesKeepingLanguages(target, dropLanguages, languageBase2, extraLanguages);
+    const baseline = desiredValuesKeepingLanguages(target, dropLanguages, languageBase2, extraLanguages);
+    const desired = browserSlots ? {...baseline,browser_policies:
+      projectBrowserPolicy(baseline.browser_policies,currentValues.browser_policies,browserSlots)} : baseline;
     const observed = {};
     for (const id of managedStepIds(target)) {
       observed[id] = valuesEqual(currentValues[id], desired[id]);
     }
     let carried = [];
+    let userAdded = [];
     if (manages(committed, "user_culture") && manages(target, "user_culture") && observed.user_culture !== true && committedBackup.kind === "value") {
       // 换地区会让 Windows 套用新地区的格式。先记下用户改过的，还原时才找得回来。
       const saved = await (dependencies.readAppliedCulture?.(committedBackup.value.snapshotId) ?? null);
       const before = backupSnapshotToDailyValues(committedBackup.value).user_culture;
       const now = currentValues.user_culture;
-      if (saved !== null && [before, now].every((item) => item.kind === "value" && validateCultureProfile(item.value))) carried = allUserFormats(before.value, now.value, saved);
+      if (saved !== null && [before, now].every((item) => item.kind === "value" && validateCultureProfile(item.value))) {
+        carried = allUserFormats(before.value, now.value, saved);
+      }
+    }
+    if (committedBackup.kind === "value") {
+      const saved = await (dependencies.readAppliedCulture?.(committedBackup.value.snapshotId) ?? null);
+      const before = backupSnapshotToDailyValues(committedBackup.value).user_culture;
+      const now = currentValues.user_culture;
+      if (saved !== null && [before, now].every((item) => item.kind === "value" && validateCultureProfile(item.value))) {
+        // 换地区前就在、又不是上次启动带来的，是用户自己加的。记下来，免得混进新记录里被当成本程序的。
+        const known = readPreload(saved.culture);
+        const originalKeys = readPreload(before.value);
+        userAdded = [...readPreload(now.value)].filter(([name, data]) => originalKeys.get(name) !== data && (known.get(name) !== data || saved.userAdded.includes(`${name}=${data}`))).map(([name, data]) => `${name}=${data}`);
+      }
     }
     let dailyValues;
     const released = committed === null ? [] : managedStepIds(committed).filter((id) => !manages(target, id));
@@ -4370,16 +4796,21 @@ function createPersistTransactionModule(dependencies) {
       if (committedBackup.kind === "missing") {
         throw new PersistApplicationError("BACKUP_REQUIRED", "没有找到备份，不能减少项目");
       }
-      dailyValues = (await resolveFor(committedBackup.value, committed, currentValues, true, released)).values;
+      const raw=await resolveFor(committedBackup.value, committed, currentValues, true, released, previousChromiumApplied);
+      dailyValues=chooseProfileValues(raw,(await profiles.selected()).profile,committed,true,currentValues).values;
+      if(browserSlots && released.includes("browser_policies")) {
+        dailyValues={...dailyValues,browser_policies:projectBrowserPolicy(dailyValues.browser_policies,currentValues.browser_policies,browserSlots)};
+      }
     }
-    return { currentValues, desired, observed, carried, dailyValues, released };
+    const cultureContext = released.includes("user_culture") || released.includes("user_languages") ? await cultureContextFor(committedBackup.value, committed) : void 0;
+    return { currentValues, desired, observed, carried, userAdded, dailyValues, released, cultureContext };
   };
   const preview = async (target) => {
     const [stateRead, journal] = await Promise.all([dependencies.stateRepository.read(), dependencies.journalRepository.read()]);
     if (derivePersistStatus(stateRead.value, journal).health === "recovery_required" || stateRead.value.activeTransactionId !== null) {
       throw new PersistApplicationError("RECOVERY_REQUIRED", "上次的操作没有做完，请先“继续恢复”");
     }
-    const { currentValues, desired, observed, dailyValues, released } = await prepareProtect(target, stateRead.value.committedTarget);
+    const { currentValues, desired, observed, dailyValues, released } = await prepareProtect(target, stateRead.value.committedTarget, true);
     const rows = [];
     for (const id of ALL_STEP_IDS) {
       // 区域名称和区域格式是一起改的，只列一行
@@ -4404,10 +4835,17 @@ function createPersistTransactionModule(dependencies) {
         throw new PersistApplicationError("RECOVERY_REQUIRED", "上次的操作没有做完，请先“继续恢复”（命令是 envalign persist recover）");
       }
       const committed = stateRead.value.committedTarget;
+      if(options.followFrom && (!committed || canonicalJson(committed)!==canonicalJson(options.followFrom) ||
+          status2.health!=="healthy" || canonicalJson({...committed,region:target.region})!==canonicalJson(target)))
+        throw Error("生效配置已改变，已暂停自动跟随");
+      if(options.profileRevision)await profiles.selected(options.profileRevision);
       if (committed === null && options.confirmedOriginals !== true) {
         throw new PersistApplicationError("CONFIRMATION_REQUIRED", "第一次开启前，需要先确认要备份的“原来的设置”");
       }
-      const { currentValues, desired, observed, carried, dailyValues } = await prepareProtect(target, committed);
+      const browserSlots = options.chromiumBrowserIds === undefined
+        ? undefined : chromiumPolicyScope(options.chromiumBrowserIds).filter(id=>
+          id.endsWith(".application_locale") || !options.chromiumModernIds?.includes(id.split(".")[0]));
+      const { currentValues, desired, observed, carried, userAdded, dailyValues, cultureContext } = await prepareProtect(target, committed, false, browserSlots,stateRead.value.chromiumApplied);
       const ensureDailySnapshot = async (captured) => {
         const existing = await dependencies.backupRepository.read();
         if (existing.kind === "missing") {
@@ -4442,7 +4880,8 @@ function createPersistTransactionModule(dependencies) {
         observed,
         desired,
         ...dailyValues === void 0 ? {} : { dailyValues },
-        authorities: dependencies.authorities,
+        cultureContext,
+        authorities: scopeChromiumAuthorities(dependencies.authorities,currentValues.browser_policies,browserSlots),
         snapshotValues: currentValues,
         originals: currentValues,
         journalRepository: dependencies.journalRepository,
@@ -4451,18 +4890,25 @@ function createPersistTransactionModule(dependencies) {
             committedTarget: stateRead.value.committedTarget,
             preferredRegion: stateRead.value.preferredRegion,
             health: stateRead.value.health,
-            degradation: stateRead.value.degradation
+            degradation: stateRead.value.degradation,
+            ...(stateRead.value.chromiumApplied===undefined ? {} : {chromiumApplied:stateRead.value.chromiumApplied})
           },
-          requestedTarget: target
+          requestedTarget: target,
+          ...(browserSlots ? {browserSlots} : {})
         },
         createDailySnapshot: ensureDailySnapshot,
         stateTransaction: createRepositoryStateTransition(
           dependencies.stateRepository,
           stateRead.value,
-          target
+          target,
+          result => chromiumAppliedAfter(stateRead.value,target,browserSlots,desired,observed,result)
         ).protect
       });
-      if (manages(target, "user_culture") && observed.user_culture !== true && (outcome.kind === "committable" || outcome.kind === "degraded")) {
+      try {
+        if (cultureContext !== void 0 && !manages(target, "user_languages") && (outcome.kind === "committable" || outcome.kind === "degraded")) await tidyKeyboards(cultureContext, committed, manages(target, "user_culture") ? void 0 : dailyValues?.user_culture);
+      } catch {
+      }
+      if ((manages(target, "user_culture") ? observed.user_culture !== true : manages(target, "user_languages") && observed.user_languages !== true) && (outcome.kind === "committable" || outcome.kind === "degraded")) {
         // 记下刚开启时的区域格式，还原时才能认出用户后来改了什么。记不下来不影响开启。
         // 步骤做完时 Windows 的写入已经落盘；实测立即读到的快照与等 20 秒后逐字节相同，不再固定等待。
         let appliedSnapshotId = null;
@@ -4472,7 +4918,7 @@ function createPersistTransactionModule(dependencies) {
           const culture = await dependencies.authorities.user_culture.read();
           if (saved.kind === "value" && culture.kind === "value") {
             appliedSnapshotId = saved.value.snapshotId;
-            await dependencies.writeAppliedCulture?.(appliedSnapshotId, culture.value, carried);
+            await dependencies.writeAppliedCulture?.(appliedSnapshotId, culture.value, carried, { userAdded });
             appliedStateRevision = (await dependencies.stateRepository.read()).value.revision;
           }
         } catch {
@@ -4489,7 +4935,7 @@ function createPersistTransactionModule(dependencies) {
               const backupNow = await dependencies.backupRepository.read();
               if (backupNow.kind !== "value" || backupNow.value.snapshotId !== appliedSnapshotId) return;
               const culture = await dependencies.authorities.user_culture.read();
-              if (culture.kind === "value") await dependencies.writeAppliedCulture?.(appliedSnapshotId, culture.value, carried);
+              if (culture.kind === "value") await dependencies.writeAppliedCulture?.(appliedSnapshotId, culture.value, carried, { userAdded });
             } catch {
             }
           }, 20_000).unref?.();
@@ -4498,6 +4944,71 @@ function createPersistTransactionModule(dependencies) {
       return outcome;
     });
   };
+  const chromiumStatus = async () => {
+    const {value} = await dependencies.stateRepository.read();
+    const tracks = chromiumPreviouslyApplied(value);
+    return Object.fromEntries(CHROMIUM_BROWSER_IDS.map(browser=>[
+      browser, chromiumPolicyScope([browser]).some(id=>Object.hasOwn(tracks,id))
+    ]));
+  };
+
+  const restoreChromium = async browser => {
+    const selected = chromiumPolicyScope([browser]);
+    return withPersistTransactionLock(dependencies.root,dependencies.coordinator,"persist.restore",async()=>{
+      const [{value:initial}, journal] = await Promise.all([
+        dependencies.stateRepository.read(),dependencies.journalRepository.read()
+      ]);
+      const status = derivePersistStatus(initial,journal);
+      if(initial.activeTransactionId!==null || status.health==="recovery_required") {
+        return {state:"restore_pending",reason:"请先完成正在进行的恢复"};
+      }
+      const target=initial.committedTarget;
+      const tracked=chromiumPreviouslyApplied(initial);
+      const owned=selected.filter(id=>Object.hasOwn(tracked,id));
+      if(!target || !owned.length) return {state:"nothing_to_restore"};
+      const backup=await dependencies.backupRepository.read();
+      if(backup.kind!=="value")return {state:"restore_pending",reason:"没有找到对齐前的备份"};
+      const original=backupSnapshotToDailyValues(backup.value).browser_policies;
+      const current=await dependencies.authorities.browser_policies.read();
+      const write=owned.filter(id=>current.value[id]===tracked[id] && current.value[id]!==original.value[id]);
+      const kept=owned.filter(id=>current.value[id]!==tracked[id] && current.value[id]!==original.value[id]);
+      const nextTracked={...tracked};
+      for(const id of owned)if(!kept.includes(id))delete nextTracked[id];
+      const savedPrevious={
+        committedTarget:target,preferredRegion:initial.preferredRegion,
+        health:initial.health,degradation:initial.degradation,
+        ...(initial.chromiumApplied===undefined ? {} : {chromiumApplied:initial.chromiumApplied})
+      };
+      if(!write.length){
+        if(kept.length!==owned.length) {
+          await dependencies.stateRepository.commit(initial.revision,{
+            ...savedPrevious,chromiumApplied:nextTracked,activeTransactionId:null
+          });
+        }
+        return {state:kept.length?"kept":"restored"};
+      }
+      const desired=projectBrowserPolicy(original,current,write);
+      const row=await dependencies.journalRepository.plan("protect",[
+        {id:"browser_policies",original:current,desired}
+      ],{previousState:savedPrevious,requestedTarget:target,browserSlots:write});
+      const step={id:"browser_policies",action:"restore",disposition:"required"};
+      const tx=createRepositoryStateTransition(dependencies.stateRepository,initial,target,()=>nextTracked).protect;
+      await tx.begin(row.transactionId);
+      const result=await executePlan({
+        steps:[step],desired:{browser_policies:desired},originals:{browser_policies:current},
+        authorities:scopeChromiumAuthorities(dependencies.authorities,current,write),
+        journal:createJournalReporter(dependencies.journalRepository,row)
+      });
+      if(result.kind!=="committable"){
+        await tx.fail(result);
+        return {state:"restore_pending",reason:"单独还原未完成，原始备份仍保留"};
+      }
+      const remaining=initial.degradation.filter(reason=>!owned.includes(reason.slot));
+      await tx.complete({kind:remaining.length?"degraded":"committable",degraded:remaining});
+      return {state:kept.length?"kept":"restored"};
+    });
+  };
+
   const inspectOriginals = async () => {
     const stateRead = await dependencies.stateRepository.read();
     if (stateRead.value.committedTarget !== null) return Object.freeze({ first: false, warnings: Object.freeze([]) });
@@ -4519,8 +5030,12 @@ function createPersistTransactionModule(dependencies) {
     if (stateRead.value.committedTarget === null) return Object.freeze({ changes: Object.freeze([]) });
     const backup = await dependencies.backupRepository.read();
     if (backup.kind === "missing") return Object.freeze({ changes: Object.freeze([]) });
-    const { changes } = await resolveFor(backup.value, stateRead.value.committedTarget, await captureDailyAuthorityValues(dependencies.authorities));
-    return Object.freeze({ changes });
+    const { changes } = await resolveFor(backup.value,stateRead.value.committedTarget,await captureDailyAuthorityValues(dependencies.authorities),true,undefined,stateRead.value.chromiumApplied);
+    let sel;
+    try{sel=await profiles.selected()}catch{
+      return Object.freeze({changes,profileUnavailable:true});
+    }
+    return Object.freeze({ changes, profileName:sel.profile?.name,revision:sel.revision });
   };
   const restore = async (options = {}) => {
     return withPersistTransactionLock(dependencies.root, dependencies.coordinator, "persist.restore", async () => {
@@ -4548,23 +5063,40 @@ function createPersistTransactionModule(dependencies) {
       const committed = stateRead.value.committedTarget;
       const keepUserChanges = options.keepUserChanges !== false;
       const currentValues = await captureDailyAuthorityValues(dependencies.authorities);
-      const resolved = await resolveFor(backup.value, committed, currentValues, keepUserChanges);
+      let sel={};
+      if(!options.transactionOnly){
+        try{sel=await profiles.selected(options.profileRevision)}
+        catch(err){if(options.profileRevision)throw err}
+      }
+      const tracked=stateRead.value.chromiumApplied;
+      const raw=await resolveFor(backup.value, committed, currentValues, keepUserChanges,undefined,tracked);
+      const resolved=chooseProfileValues(raw,sel.profile,committed,keepUserChanges,currentValues);
+      options.onBrowserPlan?.(browserRestorePlan(sel.profile));
+      const browserSlots=tracked===undefined ? undefined : Object.keys(tracked).filter(id=>
+        currentValues.browser_policies.value[id] !== resolved.values.browser_policies.value[id]);
+      const order=chromiumRestoreOrder(committed,tracked);
+      const cultureContext = await cultureContextFor(backup.value, committed);
       const outcome = await runRestoreTransaction({
         protected: true,
-        order: managedStepIds(committed),
-        daily: resolved.values,
+        cultureContext,
+        tidy: () => tidyKeyboards(cultureContext, committed, resolved.values.user_culture),
+        order,
+        daily: browserSlots ? {...resolved.values,browser_policies:
+          projectBrowserPolicy(resolved.values.browser_policies,currentValues.browser_policies,browserSlots)} : resolved.values,
         // 刚刚读过，不用再读一遍；开启时也是这样
         originals: currentValues,
-        authorities: dependencies.authorities,
+        authorities: scopeChromiumAuthorities(dependencies.authorities,currentValues.browser_policies,browserSlots),
         journalRepository: dependencies.journalRepository,
         journalContext: {
           previousState: {
             committedTarget: stateRead.value.committedTarget,
             preferredRegion: stateRead.value.preferredRegion,
             health: stateRead.value.health,
-            degradation: stateRead.value.degradation
+            degradation: stateRead.value.degradation,
+            ...(stateRead.value.chromiumApplied===undefined ? {} : {chromiumApplied:stateRead.value.chromiumApplied})
           },
-          requestedTarget: null
+          requestedTarget: null,
+          ...(browserSlots ? {browserSlots} : {})
         },
         deleteDailySnapshot: () => dependencies.deleteDailySnapshot(backup.value),
         stateTransaction: createRepositoryStateTransition(
@@ -4572,7 +5104,7 @@ function createPersistTransactionModule(dependencies) {
           stateRead.value
         ).restore
       });
-      return outcome.kind === "restored" ? { ...outcome, kept: keepUserChanges ? resolved.changes : [] } : outcome;
+      return outcome.kind === "restored" ? { ...outcome, kept: keepUserChanges ? resolved.changes : [], ...keyboardNotice(cultureContext) } : outcome;
     });
   };
   const recover = async () => {
@@ -4597,20 +5129,36 @@ function createPersistTransactionModule(dependencies) {
       const context = journal.context;
       const transition = createRepositoryStateTransition(dependencies.stateRepository, stateRead.value);
       if (journal.kind === "protect") {
+        const before = journal.steps.find((step) => step.id === "user_culture")?.original;
+        let undoContext = before?.kind === "value" && validateCultureProfile(before.value) ? { applied: null, original: before.value } : void 0;
         const result2 = await recoverProtectTransaction({
           journal,
+          // 启动时断的，没有“刚启动好”的记录：多出来的键盘不删，只报告
+          cultureContext: undoContext,
           journalRepository: dependencies.journalRepository,
-          authorities: dependencies.authorities,
+          authorities: scopeChromiumAuthorities(dependencies.authorities,
+            stored(journal.steps.find(entry=>entry.id==="browser_policies")?.original), context.browserSlots),
           // issue #57：journal 走 .prev 回退时 phase 滞后于崩溃现场，恢复按最保守解释执行。
           journalDegraded: journalRead.degraded
         });
         if (result2.kind === "recovered") {
+          // 只勾语言时，日志里没有启动前的键盘；第一次启动有备份可以对照
+          if (before === void 0 && context.previousState.committedTarget === null && manages(context.requestedTarget, "user_languages")) {
+            try {
+              const saved = await dependencies.backupRepository.read();
+              const original = saved.kind === "value" ? rawOrNull(backupSnapshotToDailyValues(saved.value).user_culture) : null;
+              if (validateCultureProfile(original)) undoContext = { applied: null, original };
+              await tidyKeyboards(undoContext, context.requestedTarget);
+            } catch {
+            }
+          }
           await transition.recover.publishPrevious(context.previousState, context.previousState.health);
-          return { kind: "recovered", failed: [] };
+          return { kind: "recovered", failed: [], ...keyboardNotice(undoContext) };
         }
         await transition.recover.publishPrevious(context.previousState, "recovery_required");
         return { kind: "recovery_required", failed: result2.failed };
       }
+      let restoreContext;
       const backup = await dependencies.backupRepository.read();
       const initialCleanupPhase = journal.steps.find((step) => step.id === "backup_cleanup")?.phase;
       if (backup.kind === "missing") {
@@ -4626,18 +5174,30 @@ function createPersistTransactionModule(dependencies) {
       } else {
         // 照着还原开始时定下的值继续写，用户当时选的“保留”或“全部改回”才不会变。
         const decided = Object.fromEntries(journal.steps.filter((step) => step.desired !== void 0).map((step) => [step.id, step.desired]));
-        const result2 = await recoverRestoreAuthorities({
-          journal,
-          journalRepository: dependencies.journalRepository,
-          daily: {
+        const daily = {
             ...context.previousState.committedTarget === null ? backupSnapshotToDailyValues(backup.value) : (await resolveFor(backup.value, context.previousState.committedTarget, await captureDailyAuthorityValues(dependencies.authorities))).values,
             ...decided
-          },
-          authorities: dependencies.authorities
+          };
+        restoreContext = context.previousState.committedTarget === null ? void 0 : await cultureContextFor(backup.value, context.previousState.committedTarget);
+        const result2 = await recoverRestoreAuthorities({
+          journal,
+          cultureContext: restoreContext,
+          journalRepository: dependencies.journalRepository,
+          daily,
+          authorities: scopeChromiumAuthorities(dependencies.authorities,
+            stored(journal.steps.find(entry=>entry.id==="browser_policies")?.original),context.browserSlots)
         });
-        if (result2.kind === "recovery_required") {
+        let failedSteps = result2.failed;
+        if (result2.kind !== "recovery_required" && restoreContext !== void 0) {
+          try {
+            await tidyKeyboards(restoreContext, context.previousState.committedTarget, daily.user_culture);
+          } catch {
+            failedSteps = ["user_languages"];
+          }
+        }
+        if (failedSteps.length > 0) {
           await transition.recover.publishPrevious(context.previousState, "recovery_required");
-          return { kind: "recovery_required", failed: result2.failed };
+          return { kind: "recovery_required", failed: failedSteps };
         }
       }
       if (state.committedTarget !== null || state.activeTransactionId !== journal.transactionId) {
@@ -4670,10 +5230,10 @@ function createPersistTransactionModule(dependencies) {
         return { kind: "recovery_required", failed: ["backup_cleanup"] };
       }
       await transition.recover.completeDaily(context.previousState.preferredRegion);
-      return { kind: "recovered", failed: [] };
+      return { kind: "recovered", failed: [], ...keyboardNotice(restoreContext) };
     });
   };
-  return Object.freeze({ status, protect, restore, recover, preview, inspectOriginals, inspectRestore });
+  return Object.freeze({ profiles:profiles.request, status, protect, restore, recover, preview, inspectOriginals, inspectRestore, chromiumStatus, restoreChromium });
 }
 
 // src/persist/application.ts
@@ -4684,6 +5244,15 @@ var PersistApplicationService = class {
   }
   status() {
     return this.transactions.status();
+  }
+  profiles(data,readBrowsers) {
+    return this.transactions.profiles(data,readBrowsers);
+  }
+  chromiumStatus() {
+    return this.transactions.chromiumStatus();
+  }
+  restoreChromium(browser) {
+    return this.transactions.restoreChromium(browser);
   }
   protect(target, options) {
     return this.transactions.protect(target, options);
@@ -4965,15 +5534,16 @@ async function createPersistRuntime(options = {}) {
         const saved = JSON.parse(await readFile4(join4(root, "applied-culture.json"), "utf8"));
         if (saved.snapshotId !== snapshotId || !validateCultureProfile(saved.culture)) return null;
         const carried = (Array.isArray(saved.carried) ? saved.carried : []).filter((item) => typeof item?.name === "string" && typeof item.current === "string" && typeof item.line === "string" && /^"[^"\\\r\n]+"="[^\r\n]*"$/u.test(item.line));
-        return { culture: saved.culture, carried };
+        const userAdded = (Array.isArray(saved.userAdded) ? saved.userAdded : []).filter((item) => typeof item === "string");
+        return { culture: saved.culture, carried, userAdded };
       } catch {
         return null;
       }
     },
-    writeAppliedCulture: async (snapshotId, culture, carried = []) => {
+    writeAppliedCulture: async (snapshotId, culture, carried = [], extra = {}) => {
       const file = join4(root, "applied-culture.json");
       const temporary = `${file}.${randomUUID7()}.tmp`;
-      await writeFile(temporary, JSON.stringify({ snapshotId, culture, carried }), "utf8");
+      await writeFile(temporary, JSON.stringify({ snapshotId, culture, carried, userAdded: extra.userAdded ?? [] }), "utf8");
       await rename3(temporary, file);
     },
     ...deleteAuthority === void 0 ? {} : {
@@ -5031,6 +5601,12 @@ export {
   PersistRuntimeError,
   createAuthorityLegacyClassifier,
   resolveNativeHelperPath,
-  createPersistRuntime
+  createPersistRuntime,
+  createFileMutationCoordinator,
+  withPersistTransactionLock,
+  createBrowserPolicyProfileAuthority,
+  chromiumPolicyScope,
+  projectBrowserPolicy,
+  scopeChromiumAuthorities
 };
 //# sourceMappingURL=chunk-FWUSOEWI.js.map

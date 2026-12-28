@@ -1,5 +1,29 @@
 # 更新记录 / Changelog
 
+## 0.3.0 — 2026-12-28 大更新
+
+这是安全修正11之后的一次大更新，主要在性能、初始模板、自动模式和浏览器覆盖范围。安装包：`EnvAlign-Setup-v0.3.0.exe`（大小和 SHA-256 见该 Release 的 `SHA256SUMS.txt`；本地自签证书，非公共受信任签名）。
+
+### 中文
+
+- **启动、预览和界面更快**：首屏先读主题和必需数据，模板分批并发读取；预览只读新旧模板覆盖到的项目，真正应用前仍重新读取完整备份；管理员状态查询并发缓存；预览期间按钮显示正在读取。当前步骤的耗时直接显示，已完成/未开始计时折叠。安装时可选择用 Windows 去重/无损压缩（`compact.exe /EXE:XPRESS8K`）缩小运行时占用。
+- **初始模板**：首次读取当前状态作为模板，也可以在“管理初始模板”里用空白新建、以某份为蓝本、用此刻状态覆盖、改名、复制、删除和选用。模板可指定时区/区域格式、语言列表、环境变量、四个浏览器的界面语言、网页首选语言和 WebRTC 项；旧模板、旧备份仍可用。空白模板没有指定的项默认沿用还原时的值，想恢复对齐前原值要明确选择。
+- **默认自动模式、可切手动**：点过一次“启动”后，出口变为另一个匹配的内置地区时，自动按当前模板和强度重新对齐并复测；同地区换 IP 只复测。可选手动模式，出口变化只提示、不自动改。未确认的出口/无匹配地区不会乱改；关闭浏览器开关只停未来写入，手动还原仍可找回首份原值。
+- **Chrome、Edge、Firefox、Brave 四款浏览器**：每款都支持界面语言、网页首选语言、WebRTC 的 IP 处理策略；各自有独立开关（默认开）、可逐浏览器/逐项还原。旧 Chrome/Edge 六槽备份继续可恢复；Chrome/Edge 新的网页语言与 WebRTC 改为当前浏览器识别的政策键（旧键不再新写）。Brave 网页语言采用用户可选的 `ForcedLanguages`，界面语言单独备份；Firefox 采用 `Preferences` 的默认值和 Mozilla WebRTC 偏好，缺界面语言包时跳过该项并提示。已有策略冲突默认保留原值，可由用户选择下次启动时替换（绑定原文件/值哈希），单项强制还原需确认且先备份。
+- **还原修复**：补上 WebRTC/现代 Chromium 策略和浏览器原值的独立事务与故障恢复；按实际接管范围还原；修复还原后多留日语键盘预加载项、多语言手写/拼写标志读回串项、初始失败回滚误判等。
+- **已知限制**：WebRTC 对齐会阻止非代理 UDP，只有直连、没有中转服务器的音视频通话可能接不通（本机 Firefox、Brave 实测默认能通、开启后无中转不通；真实会议服务未测）。Firefox 缺目标语言包时菜单仍为原语言，网页语言和 WebRTC 仍可继续。安装包尚未在本版上做全新安装/覆盖升级/卸载的完整实测。
+
+### English
+
+- **Faster startup, previews and UI**: first paint reads only the theme and necessary data; templates are read in small concurrent batches; preview reads only authorities covered by the old/new templates, while real apply still captures a complete fresh backup; admin-status probes are concurrent and cached. The active step's elapsed time stays visible while finished/pending timers collapse. The installer can optionally compress the runtime using Windows lossless compression.
+- **Initial-state templates**: the app captures the current state on first use; you can also create a blank template, copy a base, overwrite with the current state, rename, duplicate, delete and select one. Templates cover timezone/regional format, language list, environment variables, and UI language, preferred web language and WebRTC for all four browsers. Old templates and backups keep working. Blank templates default unspecified fields to their value at restore time; restoring original pre-alignment values is an explicit choice.
+- **Automatic by default, manual available**: after Start has been clicked, a change to a different supported egress region re-aligns with the current template/strength and rechecks automatically; an IP change in the same region only rechecks. Manual mode reports egress changes without changing settings. Unconfirmed egress or unsupported regions never cause a guessed change. Turning a browser switch off only stops future writes; manual restore can still recover the first original value.
+- **Chrome, Edge, Firefox and Brave**: each supports interface language, preferred web language and WebRTC IP handling, with an independent switch (on by default), per-browser and per-item restore. Legacy Chrome/Edge six-slot backups still restore. New Chromium web-language/WebRTC settings use the modern policy keys. Brave web language uses the opt-in `ForcedLanguages` list with separate UI-language backup. Firefox uses default `Preferences` values and Mozilla's WebRTC preferences; a missing UI language pack skips only that item with an explanation. Existing policy conflicts are kept by default; the user may authorize replacement for a later start (bound to the original file/value hash). Forced single-item restore requires confirmation and backs up the current value first.
+- **Restore fixes**: independent transactions/recovery for modern Chromium policies and browser originals; restore only the items actually managed. Fixes include the leftover Japanese keyboard preload after restore and incorrectly shared handwriting/spellcheck flags between languages.
+- **Known limitation**: WebRTC alignment blocks non-proxied UDP. Direct-only audio/video calls without a relay server may fail (local Firefox and Brave tests connected by default and did not connect after alignment without a relay; real meeting services were not tested). When Firefox lacks the target UI language pack, the menu language is skipped with a notice while web language and WebRTC continue. This build's installer itself has not yet had a full clean-install / upgrade / uninstall test.
+
+发布说明：`docs/release-notes-v0.3.0.md`。
+
 ## 0.2.0-rc.2-env11 — 2026-12-27 安全修正11
 
 这一版修好“切日本启动失败”，并保证还原到带前导 0 的中文日常状态（A）也成功。安装包：`环境特征对齐器_安全修正版11.exe`，SHA-256：`A5BF42D369B68489ABC9531AD86D70BFC16B031D66F00275D65AE8289114E293`（25,972,056 字节）。
